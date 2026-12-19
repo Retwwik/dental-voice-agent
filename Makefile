@@ -1,0 +1,42 @@
+# Paths are quoted so recipes work under both sh and cmd.exe.
+ifeq ($(OS),Windows_NT)
+  BOOTSTRAP := py -3.12
+  PY := ".venv/Scripts/python.exe"
+else
+  BOOTSTRAP := python3.12
+  PY := ".venv/bin/python"
+endif
+
+.PHONY: install db up migrate seed run test lint down
+
+install: .venv/pyvenv.cfg
+
+.venv/pyvenv.cfg: pyproject.toml
+	$(BOOTSTRAP) -m venv .venv
+	$(PY) -m pip install -q -e .[dev]
+	$(PY) -c "import os; os.utime('.venv/pyvenv.cfg')"
+
+db:
+	docker compose up -d --wait db
+
+# Start Postgres and apply migrations.
+up: install db migrate
+
+migrate: install
+	$(PY) -m alembic upgrade head
+
+seed: install
+	$(PY) -m app.seed
+
+run: install
+	$(PY) -m uvicorn app.main:app --reload
+
+test: install db
+	$(PY) -m pytest
+
+lint: install
+	$(PY) -m ruff check .
+
+# Stop Postgres; data is kept in the pgdata volume.
+down:
+	docker compose down
