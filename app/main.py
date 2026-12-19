@@ -5,7 +5,7 @@ import anyio.to_thread
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from app import rules, slots
+from app import blocks, bookings, rules, slots
 from app.config import settings
 from app.db import SessionDep
 from app.errors import install_error_handler
@@ -21,6 +21,8 @@ app = FastAPI(title="Dental booking API", lifespan=lifespan)
 install_error_handler(app)
 app.include_router(slots.router)
 app.include_router(rules.router)
+app.include_router(blocks.router)
+app.include_router(bookings.router)
 
 
 @app.get("/health")
