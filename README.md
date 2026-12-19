@@ -1,5 +1,7 @@
 # Dental clinic booking backend
 
+[![CI](https://github.com/Retwwik/dental-voice-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Retwwik/dental-voice-agent/actions/workflows/ci.yml)
+
 Multi-tenant booking API for dental clinics: slots, weekly availability, holds and bookings.
 Phase 1 has no auth, voice or frontend. Design decisions are in [CLAUDE.md](CLAUDE.md).
 
