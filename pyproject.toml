@@ -34,3 +34,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[tool.ruff.lint.isort]
+# The local alembic/ folder would otherwise be mistaken for the library.
+known-third-party = ["alembic"]
