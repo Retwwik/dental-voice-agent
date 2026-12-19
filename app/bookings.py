@@ -166,7 +166,11 @@ def hold_slot(session: Session, clinic_id: uuid.UUID, slot_id: uuid.UUID, call_i
 def confirm_booking(
     session: Session, clinic_id: uuid.UUID, details: BookingCreate
 ) -> tuple[Booking, Slot, bool]:
-    """Book a slot atomically. The flag is False when a retry found the original booking."""
+    """Book a slot atomically. The flag is False when a retry found the original booking.
+
+    A retry for a different patient is a conflict, so nobody is told a booking is theirs when it
+    is not.
+    """
     can_book = is_open()
     if details.hold_token is not None:
         can_book = or_(can_book, and_(Slot.status == "held", Slot.hold_token == details.hold_token))
@@ -193,7 +197,16 @@ def confirm_booking(
                 )
             ).one_or_none()
             if original is not None:
-                return original[0], original[1], False
+                booking, slot = original
+                if (booking.patient_name, booking.patient_phone) != (
+                    details.patient_name,
+                    details.patient_phone,
+                ):
+                    raise Conflict(
+                        "hold_token was already used for a booking with a different"
+                        " patient_name or patient_phone"
+                    )
+                return booking, slot, False
         require_slot(session, clinic_id, details.slot_id)
         raise Conflict("slot is not available")
 

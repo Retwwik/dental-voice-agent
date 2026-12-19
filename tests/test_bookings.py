@@ -100,11 +100,28 @@ def test_confirm_is_idempotent_per_token(client, tenant, make_slot):
     slot = make_slot()
     token = hold(client, tenant, slot).json()["hold_token"]
     first = confirm(client, tenant, slot, hold_token=token)
-    retry = confirm(client, tenant, slot, hold_token=token, patient_name="Changed")
+    retry = confirm(client, tenant, slot, hold_token=token)
     assert (first.status_code, retry.status_code) == (201, 200)
     assert retry.json() == first.json()
     assert confirm(client, tenant, slot, hold_token=str(uuid.uuid4())).status_code == 409
     assert confirm(client, tenant, slot).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "changed", [{"patient_name": "Ravi"}, {"patient_phone": "+919876543211"}]
+)
+def test_a_retry_for_a_different_patient_conflicts(client, tenant, make_slot, changed):
+    slot = make_slot(**held())
+    token = str(slot.hold_token)
+    first = confirm(client, tenant, slot, hold_token=token)
+    assert first.status_code == 201
+
+    retry = confirm(client, tenant, slot, hold_token=token, **changed)
+    assert retry.status_code == 409
+    assert "different patient_name or patient_phone" in retry.json()["detail"]
+    # The original booking is untouched and can still be retried.
+    again = confirm(client, tenant, slot, hold_token=token)
+    assert (again.status_code, again.json()) == (200, first.json())
 
 
 def test_cancel_reopens_and_old_token_is_dead(client, db, tenant, make_slot):

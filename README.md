@@ -55,8 +55,8 @@ Every path starts with `/clinics/{clinic_id}`.
    A call has one hold at a time: holding another slot moves it, and if that slot is taken the
    first hold is kept.
 2. `POST /bookings` with `slot_id`, `hold_token`, `patient_name`, `patient_phone` and an optional
-   `language` returns `201`. Retrying with the same token returns the original booking with `200`,
-   even if the other details differ.
+   `language` returns `201`. Retrying with the same token returns the original booking with `200`.
+   If the retry has a different `patient_name` or `patient_phone`, it returns `409` instead.
 
 An expired hold can still be confirmed if nobody else has taken the slot.
 

@@ -96,9 +96,17 @@ def test_50_parallel_calls_holding_one_slot_have_one_winner(live_url, db, tenant
 def test_50_parallel_retries_of_one_confirm_make_one_booking(live_url, db, tenant, make_slot):
     slot = make_slot(**held())
     url, token = f"{live_url}{tenant.url}/bookings", str(slot.hold_token)
-    responses = race(lambda n: post(url, booking_body(slot, n, hold_token=token)))
+    responses = race(lambda n: post(url, booking_body(slot, 0, hold_token=token)))
     assert Counter(r.status_code for r in responses) == {201: 1, 200: PARALLEL - 1}
     assert len({r.json()["booking_id"] for r in responses}) == 1
+    assert db.scalar(select(func.count()).select_from(Booking)) == 1
+
+
+def test_50_parallel_patients_sharing_one_token_have_one_winner(live_url, db, tenant, make_slot):
+    slot = make_slot(**held())
+    url, token = f"{live_url}{tenant.url}/bookings", str(slot.hold_token)
+    responses = race(lambda n: post(url, booking_body(slot, n, hold_token=token)))
+    assert Counter(r.status_code for r in responses) == {201: 1, 409: PARALLEL - 1}
     assert db.scalar(select(func.count()).select_from(Booking)) == 1
 
 

@@ -35,8 +35,9 @@ Stack: Python 3.12, FastAPI, PostgreSQL 16 (docker-compose), SQLAlchemy 2 (sync,
 - Holds last 2 minutes, measured by the database clock. Expiry is evaluated in queries; there is no background job.
 - One active hold per `call_id` per clinic. Holding another slot moves the hold. If the new slot is
   taken, the old hold is kept.
-- Confirm is idempotent per `hold_token`: a retry returns the original booking. The token stays on the
-  booked slot (not on the booking) and is cleared on cancel.
+- Confirm is idempotent per `hold_token`: a retry returns the original booking, or 409 if
+  `patient_name` or `patient_phone` differs. The token stays on the booked slot (not on the booking)
+  and is cleared on cancel.
 
 ### Blocking and cancelling
 - Blocking a day keeps existing bookings and returns them. It sets `block_on_cancel` on their slots,
