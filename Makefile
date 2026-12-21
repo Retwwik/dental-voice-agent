@@ -11,6 +11,7 @@ endif
 export APP_ENV ?= development
 
 .PHONY: install db up migrate seed create-owner top-up-slots run test lint down
+.PHONY: web web-https web-cert web-check web-types e2e
 
 install: .venv/pyvenv.cfg
 
@@ -48,6 +49,40 @@ test: install db
 
 lint: install
 	$(PY) -m ruff check .
+
+# The doctor app, in web/. `make run` must be running too.
+web/node_modules/.package-lock.json: web/package-lock.json
+	npm --prefix web ci
+
+web: web/node_modules/.package-lock.json
+	npm --prefix web run dev
+
+# The installable build, over HTTPS and open to the local network, to try on a phone. See the README.
+web-https: export WEB_HTTPS = 1
+web-https: web/node_modules/.package-lock.json
+	npm --prefix web run build
+	npm --prefix web run preview -- --host
+
+# HOST is this computer's address on the network, such as 192.168.1.20.
+web-cert: install
+	$(if $(HOST),,$(error set HOST, such as make web-cert HOST=192.168.1.20))
+	$(PY) -c "import os; os.makedirs('web/.cert', exist_ok=True)"
+	mkcert -cert-file web/.cert/cert.pem -key-file web/.cert/key.pem localhost 127.0.0.1 $(HOST)
+
+web-check: web/node_modules/.package-lock.json
+	npm --prefix web run lint
+	npm --prefix web run typecheck
+	npm --prefix web run test
+	npm --prefix web run build
+
+# Update the app's API types. Run it after changing an endpoint.
+web-types: install web/node_modules/.package-lock.json
+	$(PY) web/scripts/openapi.py
+	npm --prefix web run types
+
+# End-to-end tests, in a real browser against the real API, on the dental_e2e database.
+e2e: install db web/node_modules/.package-lock.json
+	cd web && npx playwright install chromium && npx playwright test
 
 # Stop Postgres; data is kept in the pgdata volume.
 down:
