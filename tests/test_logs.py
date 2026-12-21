@@ -49,6 +49,8 @@ def test_a_crash_is_a_plain_500_and_does_not_log_the_failing_row(
                 clinic_id=clinic_id,
                 doctor_id=tenant.doctor_id,
                 slot_id=slot.id,
+                start_ts=slot.start_ts,
+                end_ts=slot.end_ts,
                 patient_name=NAME,
                 patient_phone="98765",
                 language="en",

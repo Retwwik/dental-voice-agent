@@ -203,6 +203,21 @@ def test_doctor_booking_list_filters(client, tenant, make_slot):
     assert client.get(url, params={"status": "confirmed"}).json() == [early]
 
 
+def test_moving_a_slot_does_not_change_its_past_bookings(client, tenant, make_slot):
+    slot = make_slot(start=ist(1, 10))
+    old = cancel(client, tenant, confirm(client, tenant, slot).json()).json()
+    moved = {"start_ts": ist(3, 12).isoformat(), "end_ts": ist(3, 13).isoformat()}
+    assert client.patch(f"{tenant.url}/slots/{slot.id}", json=moved).status_code == 200
+    new = confirm(client, tenant, slot).json()
+    assert old["start_ts"].endswith("T10:00:00+05:30")
+    assert (new["start_ts"], new["end_ts"]) == (moved["start_ts"], moved["end_ts"])
+
+    url, day = f"{tenant.doctor_url}/bookings", ist(1, 0).date().isoformat()
+    assert client.get(url).json() == [old, new]
+    assert client.get(url, params={"from_date": day, "to_date": day}).json() == [old]
+    assert cancel(client, tenant, old).json() == old
+
+
 def test_bookings_are_tenant_scoped(client, db, tenant, other_tenant, make_slot):
     slot = make_slot()
     assert hold(client, other_tenant, slot).status_code == 404

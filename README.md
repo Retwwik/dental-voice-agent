@@ -19,7 +19,8 @@ make test   # run all tests on a separate dental_test database
 ```
 
 `make lint` runs Ruff. `make down` stops Postgres and keeps its data.
-`make create-owner` creates a clinic and its owner. To change the defaults, copy `.env.example` to
+`make create-owner` creates a clinic and its owner. `make top-up-slots` extends every clinic's slots to
+the end of its [rolling window](#automatic-slots). To change the defaults, copy `.env.example` to
 `.env`.
 
 If you have a `.env` from Phase 1, copy the two database URLs from `.env.example`: the API now uses
@@ -62,16 +63,16 @@ Endpoints marked "agent" also accept an API key.
 | Method and path | Purpose | Agent |
 |---|---|---|
 | `GET /` (the clinic path itself) | Clinic settings, and the doctors' names | agent |
-| `PATCH /` (the clinic path itself) | Change name, agent name, languages, timezone or `max_concurrent_calls` | |
+| `PATCH /` (the clinic path itself) | Change name, agent name, languages, timezone, `max_concurrent_calls` or `slot_window_weeks` | |
 | `GET, POST /doctors` | List or add doctors | |
 | `GET, PATCH, DELETE /doctors/{doctor_id}` | Read, rename or delete a doctor | |
 | `GET /slots?doctor_id=&from_date=&to_date=` | List available future slots | agent |
 | `POST /doctors/{doctor_id}/slots` | Create a slot at any time, such as 12:20 | |
 | `PATCH /slots/{slot_id}` | Move, resize, block or reopen a slot | |
 | `DELETE /slots/{slot_id}` | Delete a slot that has no booking history | |
-| `GET, POST /doctors/{doctor_id}/rules` | List or add weekly availability rules | |
-| `PATCH, DELETE /doctors/{doctor_id}/rules/{rule_id}` | Change or remove a rule | |
-| `POST /doctors/{doctor_id}/slots/generate` | Create slots from the rules, up to 92 days at a time | |
+| `GET, POST /doctors/{doctor_id}/rules` | List or add weekly availability rules. Adding one generates slots | |
+| `PATCH, DELETE /doctors/{doctor_id}/rules/{rule_id}` | Change or remove a rule, and regenerate slots | |
+| `POST /doctors/{doctor_id}/slots/generate` | Create slots from the rules for any range of up to 92 days, such as past the rolling window | |
 | `POST /doctors/{doctor_id}/block-day` | Block a day and return its existing bookings | |
 | `POST /doctors/{doctor_id}/unblock-day` | Undo that. Slots blocked one by one stay blocked | |
 | `POST /slots/{slot_id}/hold` | Hold a slot for a call for 2 minutes | agent |
@@ -95,6 +96,21 @@ Endpoints marked "agent" also accept an API key.
   this clinic (or not your clinic), `409` conflict, `422` invalid input, `429` too many failed logins.
 - Every response has an `X-Request-ID`, which is also in the logs.
 
+### Automatic slots
+
+Slots follow the weekly rules for a rolling window, from today up to `slot_window_weeks` ahead (8 by
+default, 1 to 26).
+
+- **Adding, changing or removing a rule** regenerates that doctor's slots at once. Future open slots that
+  came from a rule and no longer match any are removed. Held, booked and blocked slots are never touched,
+  nor are custom slots, including slots that were moved by hand.
+- **A daily job** (`make top-up-slots`) adds the days that have entered the window since it last ran. It
+  is safe to rerun. It also removes slots that were held or booked when their rule changed, and have
+  reopened since. A new `slot_window_weeks` takes effect here or at the next rule change; shortening the
+  window removes nothing.
+- **To close a time for good, block its slot.** The daily job does not bring back a slot you deleted or
+  moved, but changing a rule or unblocking the day does.
+
 ### Booking during a call
 
 1. `POST /slots/{slot_id}/hold` with `{"call_id": "..."}` returns a `hold_token`.
@@ -103,6 +119,9 @@ Endpoints marked "agent" also accept an API key.
 2. `POST /bookings` with `slot_id`, `hold_token`, `patient_name`, `patient_phone` and an optional
    `language` returns `201`. Retrying with the same token returns the original booking with `200`.
    If the retry has a different `patient_name` or `patient_phone`, it returns `409` instead.
+
+A booking keeps the times it was made for, even if its slot is later moved or removed. `slot_id` is
+`null` on a cancelled booking whose slot has been removed.
 
 An expired hold can still be confirmed if nobody else has taken the slot.
 
@@ -134,6 +153,11 @@ For each release, run `python -m alembic upgrade head`. The first time, and when
 `DATABASE_URL` changes, also run `python -m app.provision`, which sets that password on the role. Then
 run `python -m app.create_owner` once for each clinic.
 
+**Run `python -m app.top_up` every day on a schedule**, such as with cron or a scheduled container task,
+and once after upgrading to the version that adds it. Without it, clinics run out of slots at the end of
+their window. It needs both database URLs. It exits with status 1 if any doctor failed, after finishing
+the others, so alert on that; running it again is always safe.
+
 ## Known limitations
 
 - **No password reset or change**, email verification or two-factor login. If a staff member forgets
@@ -145,11 +169,12 @@ run `python -m app.create_owner` once for each clinic.
   bookings.
 - **`max_concurrent_calls` is stored but not enforced** until there is a voice agent.
 - **A doctor with booking history cannot be deleted** or hidden. Remove their rules and block their slots.
-- **Slots are not generated automatically.** Call the generate endpoint. Changing a rule does not
-  change slots that already exist.
+- **The daily top-up needs a scheduler**, which this repository does not include.
+- **Slots created before automatic generation count as custom**, because their origin was not recorded.
+  Changing a rule does not remove them, so delete outdated ones by hand.
+- **A slot that reopens after its rule changed can be booked until the next top-up**, such as when its
+  booking is cancelled.
 - **Days blocked before Phase 2a** cannot be undone with unblock-day. Reopen their slots one by one.
-- **Moving a slot also changes the time shown on its cancelled bookings**, because bookings store
-  only the slot ID.
 - **Phone checks cover the format only**, not whether the number exists.
 - **`call_logs` is only a table.** Nothing writes to it yet.
 - **The Compose file is for local development.** Its password is in the repository.

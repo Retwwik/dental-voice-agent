@@ -10,7 +10,7 @@ endif
 # The app assumes production unless told otherwise.
 export APP_ENV ?= development
 
-.PHONY: install db up migrate seed create-owner run test lint down
+.PHONY: install db up migrate seed create-owner top-up-slots run test lint down
 
 install: .venv/pyvenv.cfg
 
@@ -35,6 +35,10 @@ seed: install
 # Asks for the details, or reads CLINIC_NAME, OWNER_EMAIL and OWNER_PASSWORD.
 create-owner: install
 	$(PY) -m app.create_owner
+
+# Extend every clinic's slots to the end of its rolling window. Safe to rerun.
+top-up-slots: install
+	$(PY) -m app.top_up
 
 run: install
 	$(PY) -m uvicorn app.main:app --reload

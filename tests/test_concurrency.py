@@ -9,19 +9,21 @@ import time
 import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 
 import httpx
 import psycopg
 import pytest
 import uvicorn
-from helpers import held, owner_of
-from sqlalchemy import func, select, text
+from helpers import IST, held, owner_of
+from sqlalchemy import func, select, text, update
 
 from app.config import settings
-from app.db import owner_engine
+from app.db import SessionLocal, owner_engine
 from app.main import app
-from app.models import Booking, LoginAttempt, RefreshToken, Slot, User
+from app.models import AvailabilityRule, Booking, Doctor, LoginAttempt, RefreshToken, Slot, User
 from app.security import hash_password
+from app.top_up import top_up_clinic
 
 PARALLEL = 50
 # Shared by the client threads: setting up TLS 50 times is slow. Each request still gets its own
@@ -134,6 +136,45 @@ def test_calls_swapping_slots_do_not_deadlock(live_url, db, tenant, make_slot):
     for n, slot in enumerate(slots):
         db.refresh(slot)
         assert (slot.status, slot.held_by_call_id) == ("held", f"call-{n}")
+
+
+def test_a_slot_booked_while_its_rule_is_deleted_survives(live_url, db, tenant):
+    day = datetime.now(IST).date() + timedelta(days=1)
+    rule = {"weekday": day.weekday(), "start_time": "09:00", "end_time": "10:00"}
+    rule = post(f"{live_url}{tenant.doctor_url}/rules", rule | {"slot_minutes": 30}).json()
+    slot = db.scalars(select(Slot).order_by(Slot.start_ts)).first()
+    db.rollback()
+    url = f"{live_url}{tenant.doctor_url}/rules/{rule['id']}"
+    with ThreadPoolExecutor(1) as pool, owner_engine().connect() as monitor:
+        monitor = monitor.execution_options(isolation_level="AUTOCOMMIT")
+        # Booked but not committed: the deletion has already chosen this slot and must wait.
+        db.execute(update(Slot).where(Slot.id == slot.id).values(status="booked"))
+        deletion = pool.submit(HTTP.delete, url, headers=owner_of(url))
+        try:
+            deadline = time.monotonic() + 30
+            while not monitor.scalar(WAITING):
+                assert time.monotonic() < deadline, "the deletion did not wait"
+                time.sleep(0.01)
+        finally:
+            db.commit()
+        assert deletion.result(timeout=30).status_code == 204
+    assert db.scalars(select(Slot.id)).all() == [slot.id]
+
+
+def test_parallel_top_ups_create_each_slot_once(db, tenant):
+    fields = {"weekday": 0, "start_time": "09:00", "end_time": "10:00", "slot_minutes": 30}
+    db.add(AvailabilityRule(clinic_id=tenant.clinic_id, doctor_id=tenant.doctor_id, **fields))
+    db.commit()
+
+    def top_up(_):
+        with SessionLocal() as session:
+            return top_up_clinic(session, tenant.clinic_id)
+
+    results = race(top_up, count=5, lock=select(Doctor.id).with_for_update())
+    assert sum(failed for _, failed in results) == 0
+    created = sorted(changes.created for changes, _ in results)
+    assert created[:4] == [0] * 4
+    assert created[4] == db.scalar(select(func.count()).select_from(Slot)) >= 14
 
 
 def test_sql_level_race_has_one_winner(db, make_slot):

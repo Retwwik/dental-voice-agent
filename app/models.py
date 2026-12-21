@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 
 from sqlalchemy import (
     CheckConstraint,
@@ -36,6 +36,7 @@ class Clinic(Base):
     __table_args__ = (
         CheckConstraint("cardinality(languages) > 0", name="ck_clinics_languages"),
         CheckConstraint("max_concurrent_calls BETWEEN 1 AND 100", name="ck_clinics_max_calls"),
+        CheckConstraint("slot_window_weeks BETWEEN 1 AND 26", name="ck_clinics_slot_window"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -46,6 +47,8 @@ class Clinic(Base):
     languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{en}")
     # Stored for the voice phase; nothing enforces it yet.
     max_concurrent_calls: Mapped[int] = mapped_column(server_default="1")
+    # How far ahead slots are generated from the rules.
+    slot_window_weeks: Mapped[int] = mapped_column(server_default="8")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -56,6 +59,9 @@ class Doctor(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     clinic_id: Mapped[uuid.UUID] = clinic_fk()
     name: Mapped[str]
+    # Last day the rolling window has covered. The daily top-up starts after it, so that slots
+    # deleted or moved by hand do not come back.
+    slots_generated_to: Mapped[date | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -139,6 +145,8 @@ class Slot(Base):
     # Why a day block left this slot blocked: "filler" was created to fill a gap, "closed" was open.
     # NULL means the slot was not blocked by a day block, so unblocking the day leaves it alone.
     day_block: Mapped[str | None]
+    # Only these are removed when the rules change. False for custom slots, and once moved by hand.
+    from_rule: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class Booking(Base):
@@ -151,8 +159,18 @@ class Booking(Base):
             ["slots.clinic_id", "slots.doctor_id", "slots.id"],
             name="fk_bookings_slot",
         ),
+        # Still holds when slot_id is NULL, unlike the one above.
+        ForeignKeyConstraint(
+            ["clinic_id", "doctor_id"],
+            ["doctors.clinic_id", "doctors.id"],
+            name="fk_bookings_doctor",
+        ),
         UniqueConstraint("clinic_id", "booking_id", name="uq_bookings_clinic_booking"),
         CheckConstraint("status IN ('confirmed', 'cancelled')", name="ck_bookings_status"),
+        CheckConstraint("end_ts > start_ts", name="ck_bookings_times"),
+        CheckConstraint(
+            "status = 'cancelled' OR slot_id IS NOT NULL", name="ck_bookings_confirmed_slot"
+        ),
         CheckConstraint(f"patient_phone ~ '{E164_PATTERN}'", name="ck_bookings_phone_e164"),
         Index("ix_bookings_doctor", "clinic_id", "doctor_id"),
         Index("ix_bookings_slot", "slot_id"),
@@ -167,7 +185,11 @@ class Booking(Base):
     booking_id: Mapped[uuid.UUID] = uuid_pk()
     clinic_id: Mapped[uuid.UUID] = clinic_fk()
     doctor_id: Mapped[uuid.UUID]
-    slot_id: Mapped[uuid.UUID]
+    # NULL once a cancelled booking's slot has been removed.
+    slot_id: Mapped[uuid.UUID | None]
+    # Copied from the slot when it is booked, so later changes to the slot do not rewrite history.
+    start_ts: Mapped[datetime]
+    end_ts: Mapped[datetime]
     patient_name: Mapped[str]
     patient_phone: Mapped[str]
     status: Mapped[str] = mapped_column(server_default="confirmed")

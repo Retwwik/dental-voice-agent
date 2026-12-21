@@ -40,6 +40,8 @@ def test_bookings_survive_and_are_reported(client, db, tenant, make_slot):
         clinic_id=tenant.clinic_id,
         doctor_id=tenant.doctor_id,
         slot_id=slot.id,
+        start_ts=slot.start_ts,
+        end_ts=slot.end_ts,
         patient_name="Asha",
         patient_phone="+919876543210",
         language="hi",

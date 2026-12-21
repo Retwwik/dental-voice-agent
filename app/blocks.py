@@ -6,12 +6,13 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.bookings import BookingOut, bookings_with_slots
+from app.bookings import BookingOut, select_bookings
 from app.db import SessionDep
 from app.errors import Invalid
 from app.models import Booking, Clinic, Slot
+from app.rules import generate_slots, remove_stale_slots
 from app.slots import CLEARED_HOLD
-from app.tenancy import ClinicDep, day_after, local_midnight, lock_doctor
+from app.tenancy import ClinicDep, day_after, get_doctor, local_midnight, lock_doctor
 
 router = APIRouter(prefix="/clinics/{clinic_id}/doctors/{doctor_id}", tags=["blocked days"])
 
@@ -30,7 +31,7 @@ class BlockDayResult(BaseModel):
 
 
 class UnblockDayResult(BaseModel):
-    """Bookings on the day are untouched."""
+    """Bookings on the day are untouched. Slots that no longer match the rules are not reopened."""
 
     reopened_slot_ids: list[uuid.UUID]
 
@@ -64,7 +65,7 @@ def _lock_day(
 
 def block_day(
     session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date
-) -> tuple[list[Slot], list[tuple[Booking, Slot]]]:
+) -> tuple[list[Slot], list[Booking]]:
     """Block everything on `day` except booked slots.
 
     Gaps are filled with blocked slots. The no-overlap constraint then stops rules or
@@ -103,16 +104,17 @@ def block_day(
     session.add_all(fillers)
     session.flush()
 
-    query = bookings_with_slots(clinic.id).where(
+    query = select_bookings(clinic.id).where(
         Booking.slot_id.in_(booked), Booking.status == "confirmed"
     )
-    return blocked + fillers, [(booking, slot) for booking, slot in session.execute(query)]
+    return blocked + fillers, list(session.scalars(query))
 
 
 def unblock_day(session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date) -> list[Slot]:
     """Undo block_day. Slots that were blocked one by one stay blocked.
 
-    Booked slots only lose their block_on_cancel flag, so cancelling reopens them again.
+    Booked slots only lose their block_on_cancel flag, so cancelling reopens them again. While a
+    day is blocked, rule changes and the daily top-up pass it by, so it catches up with them here.
     """
     slots, _, _ = _lock_day(session, clinic, doctor_id, day)
     reopened = []
@@ -125,7 +127,18 @@ def unblock_day(session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: dat
             slot.status, slot.day_block = "available", None
             reopened.append(slot)
     session.flush()
-    return reopened
+
+    remove_stale_slots(session, clinic, doctor_id)
+    generated_to = get_doctor(session, clinic.id, doctor_id).slots_generated_to
+    if generated_to is not None and day <= generated_to:
+        generate_slots(session, clinic, doctor_id, day, day)
+    reopened_ids = [slot.id for slot in reopened]
+    kept = set(
+        session.scalars(
+            select(Slot.id).where(Slot.clinic_id == clinic.id, Slot.id.in_(reopened_ids))
+        )
+    )
+    return [slot for slot in reopened if slot.id in kept]
 
 
 @router.post("/block-day")
@@ -136,7 +149,7 @@ def block_day_route(
     session.commit()
     return BlockDayResult(
         blocked_slot_ids=[slot.id for slot in blocked],
-        existing_bookings=[BookingOut.build(booking, slot, clinic) for booking, slot in bookings],
+        existing_bookings=[BookingOut.build(booking, clinic) for booking in bookings],
     )
 
 
