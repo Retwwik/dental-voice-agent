@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 from app.db import SessionDep
 from app.errors import Conflict, Invalid, NotFound, overlap_as_conflict
 from app.models import Booking, Clinic, Slot
-from app.tenancy import ClinicDep, day_after, get_doctor, local_midnight, lock_doctor
+from app.tenancy import (
+    AgentClinicDep,
+    ClinicDep,
+    day_after,
+    get_doctor,
+    local_midnight,
+    lock_doctor,
+)
 
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["slots"])
 
@@ -160,7 +167,7 @@ def _require_future(start: datetime) -> None:
 
 @router.get("/slots")
 def list_available_slots_route(
-    clinic: ClinicDep,
+    clinic: AgentClinicDep,
     session: SessionDep,
     doctor_id: uuid.UUID | None = None,
     from_date: date | None = None,

@@ -24,11 +24,13 @@ import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from helpers import OWNER_TOKENS, owner_of  # noqa: E402
 
 from app import provision  # noqa: E402
 from app.db import owner_session  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Base, Clinic, Doctor, Slot  # noqa: E402
+from app.models import Base, Clinic, Doctor, Slot, User  # noqa: E402
+from app.tokens import issue_access_token  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -51,8 +53,22 @@ def database():
 
 
 @pytest.fixture(scope="session")
-def client(database):
+def anonymous(database):
+    """Sends only the credentials a test gives it."""
     with TestClient(app) as test_client:
+        yield test_client
+
+
+class OwnerClient(TestClient):
+    def request(self, method, url, **kwargs):
+        kwargs["headers"] = owner_of(url) | (kwargs.get("headers") or {})
+        return super().request(method, url, **kwargs)
+
+
+@pytest.fixture(scope="session")
+def client(database):
+    """Acts as the owner of whichever clinic is in the URL."""
+    with OwnerClient(app) as test_client:
         yield test_client
 
 
@@ -76,11 +92,18 @@ def make_tenant(db, name, timezone="Asia/Kolkata"):
     db.add(clinic)
     db.flush()
     doctor = Doctor(clinic_id=clinic.id, name=f"Dr. {name}")
-    db.add(doctor)
+    owner = User(
+        clinic_id=clinic.id, email=f"owner@{clinic.id}.example", password_hash="x", role="owner"
+    )
+    db.add_all([doctor, owner])
     db.commit()
+    token = issue_access_token(owner, datetime.now(UTC))
+    OWNER_TOKENS[str(clinic.id)] = token
     return SimpleNamespace(
         clinic_id=clinic.id,
         doctor_id=doctor.id,
+        owner_id=owner.id,
+        token=token,
         url=f"/clinics/{clinic.id}",
         doctor_url=f"/clinics/{clinic.id}/doctors/{doctor.id}",
     )

@@ -14,7 +14,7 @@ import httpx
 import psycopg
 import pytest
 import uvicorn
-from helpers import held
+from helpers import held, owner_of
 from sqlalchemy import func, select, text
 
 from app.config import settings
@@ -69,7 +69,7 @@ def race(action, count=PARALLEL, lock=EVERY_SLOT):
 
 
 def post(url, body):
-    return HTTP.post(url, json=body)
+    return HTTP.post(url, json=body, headers=owner_of(url))
 
 
 def booking_body(slot, n, **fields):

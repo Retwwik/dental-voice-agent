@@ -13,7 +13,7 @@ from app.errors import Conflict, NotFound
 from app.fields import LanguageCode, ShortText
 from app.models import E164_PATTERN, Booking, Clinic, Slot
 from app.slots import CLEARED_HOLD, SlotOut, is_open, require_slot
-from app.tenancy import ClinicDep, day_after, get_doctor, local_midnight
+from app.tenancy import AgentClinicDep, ClinicDep, day_after, get_doctor, local_midnight
 
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["bookings"])
 
@@ -252,7 +252,7 @@ def cancel_booking(
 
 @router.post("/slots/{slot_id}/hold")
 def hold_slot_route(
-    slot_id: uuid.UUID, body: HoldRequest, clinic: ClinicDep, session: SessionDep
+    slot_id: uuid.UUID, body: HoldRequest, clinic: AgentClinicDep, session: SessionDep
 ) -> HoldOut:
     slot = hold_slot(session, clinic.id, slot_id, body.call_id)
     session.commit()
@@ -269,7 +269,7 @@ def hold_slot_route(
     responses={200: {"model": BookingOut, "description": "Already confirmed with this token"}},
 )
 def confirm_booking_route(
-    body: BookingCreate, clinic: ClinicDep, session: SessionDep, response: Response
+    body: BookingCreate, clinic: AgentClinicDep, session: SessionDep, response: Response
 ) -> BookingOut:
     booking, slot, created = confirm_booking(session, clinic.id, body)
     session.commit()
@@ -280,7 +280,7 @@ def confirm_booking_route(
 
 @router.post("/bookings/{booking_id}/cancel")
 def cancel_booking_route(
-    booking_id: uuid.UUID, clinic: ClinicDep, session: SessionDep
+    booking_id: uuid.UUID, clinic: AgentClinicDep, session: SessionDep
 ) -> BookingOut:
     booking, slot = cancel_booking(session, clinic.id, booking_id)
     session.commit()
