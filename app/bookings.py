@@ -13,7 +13,14 @@ from app.errors import Conflict, NotFound
 from app.fields import LanguageCode, ShortText
 from app.models import E164_PATTERN, Booking, Clinic, Slot
 from app.slots import CLEARED_HOLD, SlotOut, is_open, require_slot
-from app.tenancy import AgentClinicDep, ClinicDep, day_after, get_doctor, local_midnight
+from app.tenancy import (
+    AgentClinicDep,
+    ClinicDep,
+    day_after,
+    get_doctor,
+    local_midnight,
+    local_period,
+)
 
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["bookings"])
 
@@ -102,6 +109,25 @@ def list_doctor_bookings(
         query = query.where(Booking.start_ts >= local_midnight(clinic, from_date))
     if to_date is not None:
         query = query.where(Booking.start_ts < local_midnight(clinic, day_after(to_date)))
+    if status is not None:
+        query = query.where(Booking.status == status)
+    return list(session.scalars(query))
+
+
+def list_clinic_bookings(
+    session: Session,
+    clinic: Clinic,
+    from_date: date,
+    to_date: date,
+    doctor_id: uuid.UUID | None = None,
+    status: str | None = None,
+) -> list[Booking]:
+    """Every doctor's bookings, or one's. Dates are inclusive and in the clinic's timezone."""
+    start, end = local_period(clinic, from_date, to_date)
+    query = select_bookings(clinic.id).where(Booking.start_ts >= start, Booking.start_ts < end)
+    if doctor_id is not None:
+        get_doctor(session, clinic.id, doctor_id)
+        query = query.where(Booking.doctor_id == doctor_id)
     if status is not None:
         query = query.where(Booking.status == status)
     return list(session.scalars(query))
@@ -279,6 +305,20 @@ def confirm_booking_route(
     if not created:
         response.status_code = 200
     return BookingOut.build(booking, clinic)
+
+
+@router.get("/bookings")
+def list_clinic_bookings_route(
+    clinic: ClinicDep,
+    session: SessionDep,
+    from_date: date,
+    to_date: date,
+    doctor_id: uuid.UUID | None = None,
+    status: Literal["confirmed", "cancelled"] | None = None,
+) -> list[BookingOut]:
+    """The whole clinic's bookings, for up to 31 days."""
+    bookings = list_clinic_bookings(session, clinic, from_date, to_date, doctor_id, status)
+    return [BookingOut.build(booking, clinic) for booking in bookings]
 
 
 @router.post("/bookings/{booking_id}/cancel")

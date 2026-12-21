@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.credentials import PrincipalDep
 from app.db import SessionDep
-from app.errors import Forbidden, NotFound
+from app.errors import Forbidden, Invalid, NotFound
 from app.models import Clinic, Doctor
+
+MAX_LISTED_DAYS = 31
 
 
 class ClinicAccess:
@@ -70,3 +72,13 @@ def local_midnight(clinic: Clinic, day: date) -> datetime:
 
 def day_after(day: date) -> date:
     return day + timedelta(days=1)
+
+
+def local_period(clinic: Clinic, from_date: date, to_date: date) -> tuple[datetime, datetime]:
+    """When a range of clinic-local days starts and ends. Both dates are inclusive."""
+    if not 0 <= (to_date - from_date).days < MAX_LISTED_DAYS:
+        raise Invalid(f"range must cover 1 to {MAX_LISTED_DAYS} days")
+    try:
+        return local_midnight(clinic, from_date), local_midnight(clinic, day_after(to_date))
+    except OverflowError as error:
+        raise Invalid("date is out of range") from error

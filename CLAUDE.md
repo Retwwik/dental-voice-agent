@@ -27,7 +27,8 @@ PyJWT, argon2-cffi, pytest.
 - `ClinicDep` allows owner and staff. `AgentClinicDep` also allows API keys. `OwnerClinicDep` is owner only.
   Every route under `/clinics/{clinic_id}` uses one of them.
 - Agent keys may only list open slots, hold, confirm, cancel, and read the clinic (which includes doctors'
-  ids and names). Staff may do everything except manage users and API keys.
+  ids and names). Staff may do everything except manage users and API keys, change the clinic settings and
+  delete doctors.
 - Every endpoint is listed with its roles in `tests/test_access.py`. A new one fails the tests until it is.
 - Access tokens: HS256 JWT, 15 minutes, claims `sub, clinic_id, role`. `read_access_token` is the only code
   that knows the format, so that Cognito can replace it. Each request also loads the user, who must exist
@@ -48,6 +49,8 @@ PyJWT, argon2-cffi, pytest.
   `available | held | booked | blocked`.
 - Supporting columns: `hold_token`, `held_by_call_id`, `block_on_cancel`, `day_block`, `from_rule`.
 - A doctor's slots can never overlap (Postgres exclusion constraint).
+- `GET /doctors/{id}/slots` is the doctor app's calendar: every status, without patient data. Days closed
+  by block-day come back as `blocked_dates`, and their `filler` slots are left out.
 - `get_available_slots` returns only future slots. Dates are read, and times shown, in the clinic's
   timezone (default `Asia/Kolkata`). Timestamps are stored as `timestamptz`; API input must carry an offset.
 

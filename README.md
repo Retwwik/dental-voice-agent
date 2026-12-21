@@ -57,16 +57,18 @@ Voice agents send an API key as `X-API-Key: <key>` instead.
 
 Every path starts with `/clinics/{clinic_id}`.
 
-Staff can use everything except users and API keys, which are for the owner.
+Staff can use everything except the endpoints marked "Owner".
 Endpoints marked "agent" also accept an API key.
 
 | Method and path | Purpose | Agent |
 |---|---|---|
 | `GET /` (the clinic path itself) | Clinic settings, and the doctors' names | agent |
-| `PATCH /` (the clinic path itself) | Change name, agent name, languages, timezone, `max_concurrent_calls` or `slot_window_weeks` | |
+| `PATCH /` (the clinic path itself) | Owner: change name, agent name, languages, timezone, `max_concurrent_calls` or `slot_window_weeks` | |
 | `GET, POST /doctors` | List or add doctors | |
-| `GET, PATCH, DELETE /doctors/{doctor_id}` | Read, rename or delete a doctor | |
+| `GET, PATCH /doctors/{doctor_id}` | Read or rename a doctor | |
+| `DELETE /doctors/{doctor_id}` | Owner: delete a doctor | |
 | `GET /slots?doctor_id=&from_date=&to_date=` | List available future slots | agent |
+| `GET /doctors/{doctor_id}/slots?from_date=&to_date=` | A doctor's whole calendar for up to 31 days: slots of every status, and the days closed by block-day | |
 | `POST /doctors/{doctor_id}/slots` | Create a slot at any time, such as 12:20 | |
 | `PATCH /slots/{slot_id}` | Move, resize, block or reopen a slot | |
 | `DELETE /slots/{slot_id}` | Delete a slot that has no booking history | |
@@ -78,6 +80,7 @@ Endpoints marked "agent" also accept an API key.
 | `POST /slots/{slot_id}/hold` | Hold a slot for a call for 2 minutes | agent |
 | `POST /bookings` | Confirm a booking, with or without a hold | agent |
 | `POST /bookings/{booking_id}/cancel` | Cancel a booking | agent |
+| `GET /bookings?from_date=&to_date=&status=&doctor_id=` | List the clinic's bookings for up to 31 days | |
 | `GET /doctors/{doctor_id}/bookings?from_date=&to_date=&status=` | List a doctor's bookings | |
 | `GET, POST /users` | Owner: list users or add a staff login | |
 | `PATCH, DELETE /users/{user_id}` | Owner: deactivate, reactivate or delete a staff login | |

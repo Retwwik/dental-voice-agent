@@ -63,3 +63,20 @@ def test_cors_allows_only_configured_origins(client):
     denied = preflight("https://evil.example.com")
     assert denied.status_code == 400
     assert "access-control-allow-origin" not in denied.headers
+    assert (
+        "Retry-After"
+        in client.get("/health", headers={"Origin": "https://app.example.com"}).headers[
+            "access-control-expose-headers"
+        ]
+    )
+
+
+def test_only_development_allows_an_origin_by_default(monkeypatch):
+    monkeypatch.delenv("CORS_ORIGINS")
+
+    def origins(**fields):
+        return Settings(_env_file=None, **fields).allowed_origins
+
+    assert origins(app_env="development") == ["http://localhost:3000"]
+    assert origins(app_env="development", cors_origins="") == []
+    assert origins(app_env="production") == []

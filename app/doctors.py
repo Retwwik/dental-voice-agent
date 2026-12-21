@@ -10,7 +10,7 @@ from app.db import SessionDep
 from app.errors import Conflict
 from app.fields import ShortText
 from app.models import AvailabilityRule, Booking, Doctor, Slot, User
-from app.tenancy import ClinicDep, get_doctor, lock_doctor
+from app.tenancy import ClinicDep, OwnerClinicDep, get_doctor, lock_doctor
 
 router = APIRouter(prefix="/clinics/{clinic_id}/doctors", tags=["doctors"])
 
@@ -103,6 +103,6 @@ def update_doctor_route(
 
 
 @router.delete("/{doctor_id}", status_code=204)
-def delete_doctor_route(doctor_id: uuid.UUID, clinic: ClinicDep, session: SessionDep) -> None:
+def delete_doctor_route(doctor_id: uuid.UUID, clinic: OwnerClinicDep, session: SessionDep) -> None:
     delete_doctor(session, clinic.id, doctor_id)
     session.commit()

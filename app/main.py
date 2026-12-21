@@ -34,7 +34,7 @@ app.add_middleware(
     allow_credentials=True,  # the refresh cookie
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["X-Request-ID"],
+    expose_headers=["X-Request-ID", "Retry-After"],
 )
 install_error_handler(app)
 install_validation_handler(app)
