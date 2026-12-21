@@ -1,0 +1,103 @@
+{
+  "app": { "name": "Clinic Desk", "skip": "Skip to content", "loading": "Loading…", "newVersion": "A new version is ready.", "reload": "Reload", "offline": "You are offline. What you see may be out of date." },
+  "nav": { "label": "Main", "today": "Today", "schedule": "Schedule", "bookings": "Bookings", "settings": "Settings" },
+  "common": { "cancel": "Cancel", "close": "Close", "save": "Save changes", "saving": "Saving…", "retry": "Try again", "delete": "Delete", "saved": "Changes saved", "doctor": "Doctor", "allDoctors": "All doctors", "from": "From", "to": "To", "date": "Date", "call": "Call {{name}} on {{phone}}", "notFound": "Page not found", "goToday": "Go to Today" },
+  "errors": {
+    "title": "Something went wrong",
+    "network": "Could not reach the clinic's server. Check your connection and try again.",
+    "forbidden": "Your login is not allowed to do this. Ask the clinic's owner.",
+    "missing": "This no longer exists. Someone may have removed it.",
+    "conflict": "Someone else changed this first. Check the latest version and try again.",
+    "invalid": "Some details are not valid. Check them and try again.",
+    "tooMany": "Too many attempts. Try again in a few minutes.",
+    "unexpected": "The server could not complete this. Try again, and contact support if it keeps happening.",
+    "expired": "Your session has ended. Log in again.",
+    "reference": "Reference: {{id}}",
+    "crash": "The app ran into a problem. Reload to continue."
+  },
+  "login": {
+    "title": "Log in", "intro": "Bookings and schedules for your clinic.", "email": "Email", "password": "Password", "submit": "Log in", "submitting": "Logging in…",
+    "wrong": "Wrong email or password.",
+    "tooMany_one": "Too many attempts. Try again in {{count}} minute.",
+    "tooMany_other": "Too many attempts. Try again in {{count}} minutes.",
+    "refused": "This address is not allowed to log in. Add it to CORS_ORIGINS on the server.",
+    "expired": "Your session has ended. Log in again.",
+    "idle": "You were logged out because you were away for a while.",
+    "user": "You are logged out.",
+    "unreachableTitle": "Can't connect", "unreachable": "Could not reach the clinic's server. You may still be logged in."
+  },
+  "idle": { "title": "Still there?", "body_one": "You will be logged out in {{count}} second.", "body_other": "You will be logged out in {{count}} seconds.", "stay": "Stay logged in", "logout": "Log out now" },
+  "booking": {
+    "none": "No bookings", "count_one": "{{count}} booking", "count_other": "{{count}} bookings",
+    "status": { "confirmed": "Confirmed", "cancelled": "Cancelled" },
+    "cancel": "Cancel booking", "cancelFor": "Cancel booking for {{name}} at {{time}}",
+    "cancelTitle": "Cancel this booking?", "cancelBody": "{{name}}, {{date}} at {{time}}. The patient is not told automatically, so call them.",
+    "keep": "Keep booking", "cancelling": "Cancelling…", "cancelled": "Booking cancelled"
+  },
+  "today": { "title": "Today", "noDoctors": "Add a doctor to start taking bookings.", "addDoctor": "Add a doctor", "ended": "Ended" },
+  "bookings": { "title": "Bookings", "status": "Status", "anyStatus": "Any status", "empty": "No bookings match these filters.", "order": "The end date must not be before the start date.", "tooLong": "Choose at most {{count}} days.", "filters": "Filters" },
+  "schedule": {
+    "title": "Schedule", "calendar": "Calendar", "rules": "Weekly hours", "views": "Schedule views",
+    "previousWeek": "Previous week", "nextWeek": "Next week", "thisWeek": "This week", "days": "Days",
+    "noSlots": "No slots", "noDoctors": "Add a doctor to set up a schedule.",
+    "blocked": "Day blocked", "blockedDay": "blocked",
+    "status": { "available": "Open", "held": "On hold", "booked": "Booked", "blocked": "Blocked" },
+    "slotAt": "{{time}}, {{status}}",
+    "addSlot": "Add slot", "addSlotTitle": "Add a slot", "start": "Start time", "minutes": "Length in minutes", "adding": "Adding…", "slotAdded": "Slot added",
+    "badTime": "This time does not exist on that day, because the clocks change.", "past": "Choose a time in the future.", "overlap": "This overlaps another slot, or the day is blocked.",
+    "slotTitle": "Slot at {{time}}", "slotPast": "This slot has started and can no longer be changed.",
+    "slotHeld": "A caller is choosing this slot right now. The hold ends within 2 minutes.",
+    "slotOpen": "Open for booking.", "slotBlocked": "Blocked. Nobody can book it.",
+    "block": "Block slot", "unblock": "Unblock slot", "deleteSlot": "Delete slot", "slotBlockedDone": "Slot blocked", "slotUnblockedDone": "Slot unblocked", "slotDeleted": "Slot deleted",
+    "deleteHint": "Changing the weekly hours can bring a deleted slot back. To close it for good, block it.",
+    "slotTaken": "This slot has just been held or booked.", "slotHistory": "This slot has had a booking or was just taken, so it cannot be deleted. Block it instead.",
+    "blockDay": "Block day", "unblockDay": "Unblock day",
+    "blockDayTitle": "Block {{date}}?", "blockDayBody": "{{doctor}} takes no new bookings that day. Existing bookings stay until you cancel them.", "blocking": "Blocking…",
+    "blockedTitle": "{{date}} is blocked", "blockedNone": "There were no bookings that day.",
+    "blockedBookings_one": "{{count}} booking is still on this day. Call the patient, then cancel it.",
+    "blockedBookings_other": "{{count}} bookings are still on this day. Call each patient, then cancel them.",
+    "unblockDayTitle": "Unblock {{date}}?", "unblockDayBody": "Slots closed with the day open again. Slots you blocked one by one stay blocked.", "unblocking": "Unblocking…", "dayUnblocked": "Day unblocked", "done": "Done"
+  },
+  "rules": {
+    "intro": "Slots are created from these hours for the next {{count}} weeks.",
+    "empty": "No weekly hours yet. Add them to create slots.", "add": "Add hours", "addTitle": "Add weekly hours", "editTitle": "Edit weekly hours",
+    "days": "Days", "day": "Day", "start": "Opens", "end": "Closes", "minutes": "Slot length in minutes", "slotLength": "{{count}}-minute slots",
+    "edit": "Edit {{day}}, {{start}} to {{end}}", "delete": "Delete {{day}}, {{start}} to {{end}}", "editShort": "Edit",
+    "pickDay": "Choose at least one day.", "order": "Closing time must be after opening time.",
+    "warning": "Open slots that no longer match the weekly hours are removed. Bookings, blocked slots and custom slots stay.",
+    "partial": "Added, except for: {{days}}. {{reason}}",
+    "saved": "Weekly hours saved", "deleteTitle": "Delete these hours?", "deleteBody": "{{day}}, {{start}} to {{end}}. Future open slots from these hours are removed. Bookings stay.", "deleting": "Deleting…", "deleted": "Weekly hours deleted", "keep": "Keep hours"
+  },
+  "settings": {
+    "title": "Settings", "sections": "Settings sections", "clinic": "Clinic", "doctors": "Doctors", "users": "Staff logins", "keys": "API keys", "account": "Your login", "ownerOnly": "Only the clinic's owner can see this."
+  },
+  "clinic": {
+    "readOnly": "Only the clinic's owner can change these.", "name": "Clinic name", "agentName": "Voice agent's name", "agentHint": "What the agent calls itself on the phone.",
+    "languages": "Languages the agent offers", "pickLanguage": "Choose at least one language.", "timezone": "Timezone", "timezoneHint": "Cannot change while there are slots to come.", "timezoneConflict": "The timezone cannot change while the clinic has current or future slots. Nothing was saved.",
+    "window": "Weeks of slots to keep open", "windowHint": "1 to 26. A new value applies at the next daily update, or when weekly hours change. A shorter value removes nothing.", "weeks_one": "{{count}} week", "weeks_other": "{{count}} weeks"
+  },
+  "doctors": {
+    "empty": "No doctors yet.", "add": "Add doctor", "addTitle": "Add a doctor", "editTitle": "Rename doctor", "name": "Name", "rename": "Rename", "renameNamed": "Rename {{name}}", "deleteNamed": "Delete {{name}}", "added": "Doctor added",
+    "deleteTitle": "Delete {{name}}?", "deleteBody": "Their weekly hours and slots are deleted too. This cannot be undone.", "keep": "Keep doctor", "deleting": "Deleting…", "deleted": "Doctor deleted",
+    "history": "This doctor has bookings or a caller on hold, so they cannot be deleted. Delete their weekly hours and block their slots instead."
+  },
+  "users": {
+    "add": "Add staff login", "addTitle": "Add a staff login", "email": "Email", "password": "Password", "passwordHint": "At least 12 characters. Share it with them privately; it cannot be shown again.", "showPassword": "Show password", "doctor": "Linked doctor", "noDoctor": "None",
+    "added": "Staff login added", "taken": "That email is already in use.", "owner": "Owner", "staff": "Staff", "active": "Active", "inactive": "Deactivated", "you": "You",
+    "deactivate": "Deactivate", "reactivate": "Reactivate", "deactivateNamed": "Deactivate {{email}}", "reactivateNamed": "Reactivate {{email}}", "deleteNamed": "Delete {{email}}", "deactivated": "Login deactivated", "reactivated": "Login reactivated",
+    "deactivateTitle": "Deactivate {{email}}?", "deactivateBody": "They are logged out at once and cannot log in until you reactivate them.", "deactivating": "Deactivating…",
+    "deleteTitle": "Delete {{email}}?", "deleteBody": "They are logged out at once. This cannot be undone.", "deleting": "Deleting…", "deleted": "Login deleted", "keep": "Keep login"
+  },
+  "keys": {
+    "intro": "A voice agent uses a key to find slots and book for this clinic.", "empty": "No API keys yet.", "add": "Create key", "addTitle": "Create an API key", "name": "Name", "nameHint": "Such as where it is used.", "creating": "Creating…",
+    "createdTitle": "Copy your new key", "once": "This is the only time the key is shown. If you lose it, revoke it and create another.", "key": "API key", "copy": "Copy key", "copied": "Copied", "copyFailed": "Could not copy. Select the key and copy it yourself.", "done": "I have saved it",
+    "created": "Created {{date}}", "lastUsed": "Last used {{date}}", "neverUsed": "Never used", "revoked": "Revoked", "active": "Active", "revoke": "Revoke", "revokeNamed": "Revoke {{name}}",
+    "revokeTitle": "Revoke {{name}}?", "revokeBody": "Anything using this key stops working at once. This cannot be undone.", "revoking": "Revoking…", "revokedDone": "Key revoked", "keep": "Keep key"
+  },
+  "account": {
+    "role": "You are logged in as {{role}}.", "owner": "the owner", "staff": "staff", "logout": "Log out", "logoutHint": "Ends your login on this device.",
+    "logoutAll": "Log out everywhere", "logoutAllHint": "Ends all of your logins at once, on every device. Use this if you lose a phone.", "loggingOut": "Logging out…",
+    "idle_one": "After {{count}} minute without activity you are logged out automatically.",
+    "idle_other": "After {{count}} minutes without activity you are logged out automatically."
+  }
+}

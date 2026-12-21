@@ -4,3 +4,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .env
+web/node_modules/
+web/dist/
+web/openapi.json
+web/.cert/
+web/test-results/
+web/playwright-report/
