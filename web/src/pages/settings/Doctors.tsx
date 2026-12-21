@@ -20,11 +20,15 @@ export function Doctors() {
   const close = () => setOpen(null)
   return (
     <>
-      <div className="mb-4">
-        <Button look="primary" onClick={() => setOpen({ kind: 'add' })}>
-          {t('doctors.add')}
-        </Button>
-      </div>
+      {owner ? (
+        <div className="mb-4">
+          <Button look="primary" onClick={() => setOpen({ kind: 'add' })}>
+            {t('doctors.add')}
+          </Button>
+        </div>
+      ) : (
+        <p className="mb-4 text-muted">{t('doctors.readOnly')}</p>
+      )}
       <Fetched query={clinic}>
         {({ doctors }) =>
           doctors.length === 0 ? (
@@ -38,16 +42,16 @@ export function Doctors() {
                     className="flex flex-wrap items-center justify-between gap-x-3 px-4 py-2"
                   >
                     <p className="min-w-0 font-semibold break-words">{doctor.name}</p>
-                    <div className="-mr-2 flex">
-                      <Button
-                        look="quiet"
-                        className="px-3!"
-                        aria-label={t('doctors.renameNamed', { name: doctor.name })}
-                        onClick={() => setOpen({ kind: 'rename', doctor })}
-                      >
-                        {t('doctors.rename')}
-                      </Button>
-                      {owner && (
+                    {owner && (
+                      <div className="-mr-2 flex">
+                        <Button
+                          look="quiet"
+                          className="px-3!"
+                          aria-label={t('doctors.renameNamed', { name: doctor.name })}
+                          onClick={() => setOpen({ kind: 'rename', doctor })}
+                        >
+                          {t('doctors.rename')}
+                        </Button>
                         <Button
                           look="quietDanger"
                           className="px-3!"
@@ -56,8 +60,8 @@ export function Doctors() {
                         >
                           {t('common.delete')}
                         </Button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

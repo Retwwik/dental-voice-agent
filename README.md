@@ -125,9 +125,10 @@ Endpoints marked "agent" also accept an API key.
 |---|---|---|
 | `GET /` (the clinic path itself) | Clinic settings, and the doctors' names | agent |
 | `PATCH /` (the clinic path itself) | Owner: change name, agent name, languages, timezone, `max_concurrent_calls` or `slot_window_weeks` | |
-| `GET, POST /doctors` | List or add doctors | |
-| `GET, PATCH /doctors/{doctor_id}` | Read or rename a doctor | |
-| `DELETE /doctors/{doctor_id}` | Owner: delete a doctor | |
+| `GET /doctors` | List doctors | |
+| `POST /doctors` | Owner: add a doctor | |
+| `GET /doctors/{doctor_id}` | Read a doctor | |
+| `PATCH, DELETE /doctors/{doctor_id}` | Owner: rename or delete a doctor | |
 | `GET /slots?doctor_id=&from_date=&to_date=` | List available future slots | agent |
 | `GET /doctors/{doctor_id}/slots?from_date=&to_date=` | A doctor's whole calendar for up to 31 days: slots of every status, and the days closed by block-day | |
 | `POST /doctors/{doctor_id}/slots` | Create a slot at any time, such as 12:20 | |

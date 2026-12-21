@@ -27,8 +27,8 @@ PyJWT, argon2-cffi, pytest. App: React, TypeScript, Vite, TanStack Query, React 
 - `ClinicDep` allows owner and staff. `AgentClinicDep` also allows API keys. `OwnerClinicDep` is owner only.
   Every route under `/clinics/{clinic_id}` uses one of them.
 - Agent keys may only list open slots, hold, confirm, cancel, and read the clinic (which includes doctors'
-  ids and names). Staff may do everything except manage users and API keys, change the clinic settings and
-  delete doctors.
+  ids and names). Staff may do everything except manage users and API keys, change the clinic settings, and
+  add, rename or delete doctors. They do manage doctors' weekly rules, slots and blocked days.
 - Every endpoint is listed with its roles in `tests/test_access.py`. A new one fails the tests until it is.
 - Access tokens: HS256 JWT, 15 minutes, claims `sub, clinic_id, role`. `read_access_token` is the only code
   that knows the format, so that Cognito can replace it. Each request also loads the user, who must exist

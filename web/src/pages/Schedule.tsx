@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next'
-import { Link, Outlet, useOutletContext, useSearchParams } from 'react-router'
+import { Outlet, useOutletContext, useSearchParams } from 'react-router'
 import { useClinic, type Clinic } from '../api/queries'
+import { NoDoctors } from '../components/NoDoctors'
 import { Tabs } from '../components/Tabs'
-import { buttonClass, Empty, Fetched, PageTitle, SelectField } from '../components/ui'
+import { Fetched, PageTitle, SelectField } from '../components/ui'
 
 export interface ScheduleContext {
   clinic: Clinic
@@ -25,17 +26,7 @@ export function Schedule() {
         {(data) => {
           const doctor = data.doctors.find(({ id }) => id === chosen) ?? data.doctors[0]
           if (!doctor) {
-            return (
-              <Empty
-                action={
-                  <Link to="/settings/doctors" className={buttonClass('primary')}>
-                    {t('today.addDoctor')}
-                  </Link>
-                }
-              >
-                {t('schedule.noDoctors')}
-              </Empty>
-            )
+            return <NoDoctors hint={t('schedule.noDoctors')} />
           }
           return (
             <>

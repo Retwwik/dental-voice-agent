@@ -79,7 +79,9 @@ def list_doctors_route(clinic: ClinicDep, session: SessionDep) -> list[DoctorOut
 
 
 @router.post("", status_code=201)
-def create_doctor_route(body: DoctorCreate, clinic: ClinicDep, session: SessionDep) -> DoctorOut:
+def create_doctor_route(
+    body: DoctorCreate, clinic: OwnerClinicDep, session: SessionDep
+) -> DoctorOut:
     doctor = Doctor(clinic_id=clinic.id, name=body.name)
     session.add(doctor)
     session.commit()
@@ -93,7 +95,7 @@ def get_doctor_route(doctor_id: uuid.UUID, clinic: ClinicDep, session: SessionDe
 
 @router.patch("/{doctor_id}")
 def update_doctor_route(
-    doctor_id: uuid.UUID, body: DoctorUpdate, clinic: ClinicDep, session: SessionDep
+    doctor_id: uuid.UUID, body: DoctorUpdate, clinic: OwnerClinicDep, session: SessionDep
 ) -> DoctorOut:
     doctor = get_doctor(session, clinic.id, doctor_id)
     if body.name is not None:

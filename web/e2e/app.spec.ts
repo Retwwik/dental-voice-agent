@@ -89,6 +89,25 @@ test('cancel a booking', async ({ page, clinic }) => {
   await expect(page.getByRole('listitem').filter({ hasText: 'Ravi Kumar' })).toContainText('Cancelled')
 })
 
+test('only the owner adds and renames doctors', async ({ page, clinic, browser }) => {
+  await clinic.logIn(page, clinic.owner)
+  await page.goto('/settings/doctors')
+  await page.getByRole('button', { name: 'Add doctor' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Dr. Iyer')
+  await page.getByRole('dialog').getByRole('button', { name: 'Add doctor' }).click()
+  await expect(page.getByText('Doctor added')).toBeVisible()
+  await page.getByRole('button', { name: 'Rename Dr. Iyer' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Dr. Menon')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Dr. Menon' })).toBeVisible()
+
+  const staffPage = await (await browser.newContext()).newPage()
+  await clinic.logIn(staffPage, clinic.staff)
+  await staffPage.goto('/settings/doctors')
+  await expect(staffPage.getByRole('listitem').filter({ hasText: 'Dr. Menon' })).toBeVisible()
+  await expect(staffPage.getByRole('button', { name: /Add doctor|Rename|Delete/ })).toHaveCount(0)
+})
+
 test('API keys are for the owner', async ({ page, clinic, browser }) => {
   await clinic.logIn(page, clinic.staff)
   await page.getByRole('link', { name: 'Settings' }).click()

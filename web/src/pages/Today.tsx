@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 import { useBookings, useClinic, type Clinic } from '../api/queries'
 import { BookingRow } from '../components/BookingRow'
-import { buttonClass, Empty, Fetched, PageTitle, Panel } from '../components/ui'
+import { NoDoctors } from '../components/NoDoctors'
+import { Fetched, PageTitle, Panel } from '../components/ui'
 import { LOCALE } from '../i18n'
 import { formatDate } from '../lib/dates'
 import { useToday } from '../lib/useNow'
@@ -26,15 +26,7 @@ function Doctors({ clinic }: { clinic: Clinic }) {
     <>
       <p className="-mt-3 mb-5 text-muted">{formatDate(today, LOCALE)}</p>
       {clinic.doctors.length === 0 ? (
-        <Empty
-          action={
-            <Link to="/settings/doctors" className={buttonClass('primary')}>
-              {t('today.addDoctor')}
-            </Link>
-          }
-        >
-          {t('today.noDoctors')}
-        </Empty>
+        <NoDoctors hint={t('today.noDoctors')} />
       ) : (
         <Fetched query={bookings}>
           {(all) => (

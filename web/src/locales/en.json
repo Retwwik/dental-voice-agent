@@ -77,6 +77,7 @@
     "window": "Weeks of slots to keep open", "windowHint": "1 to 26. A new value applies at the next daily update, or when weekly hours change. A shorter value removes nothing.", "weeks_one": "{{count}} week", "weeks_other": "{{count}} weeks"
   },
   "doctors": {
+    "readOnly": "Only the clinic's owner can add, rename or delete doctors.", "askOwner": "There are no doctors yet. Ask the clinic's owner to add one.",
     "empty": "No doctors yet.", "add": "Add doctor", "addTitle": "Add a doctor", "editTitle": "Rename doctor", "name": "Name", "rename": "Rename", "renameNamed": "Rename {{name}}", "deleteNamed": "Delete {{name}}", "added": "Doctor added",
     "deleteTitle": "Delete {{name}}?", "deleteBody": "Their weekly hours and slots are deleted too. This cannot be undone.", "keep": "Keep doctor", "deleting": "Deleting…", "deleted": "Doctor deleted",
     "history": "This doctor has bookings or a caller on hold, so they cannot be deleted. Delete their weekly hours and block their slots instead."

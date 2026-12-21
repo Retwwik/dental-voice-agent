@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { CLINIC, clinic } from '../../test/fakeApi'
+import { CLINIC, clinic, DOCTOR } from '../../test/fakeApi'
 import { renderApp } from '../../test/renderApp'
 
 const KEY = {
@@ -50,19 +50,56 @@ it('shows staff the settings without a way to change them', async () => {
   ])
 })
 
-it('lets staff add and rename doctors, but not delete them', async () => {
-  const { user, api } = renderApp(
-    '/settings/doctors',
-    { [`POST ${CLINIC}/doctors`]: { status: 201, body: {} } },
-    'staff',
-  )
-  expect(await screen.findByRole('button', { name: 'Rename Dr. Rao' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Delete Dr. Rao' })).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Add doctor' }))
+it('lets the owner add and rename doctors', async () => {
+  const { user, api } = renderApp('/settings/doctors', {
+    [`POST ${CLINIC}/doctors`]: { status: 201, body: {} },
+    [`PATCH ${DOCTOR}`]: { body: {} },
+  })
+  await user.click(await screen.findByRole('button', { name: 'Add doctor' }))
   await user.type(screen.getByLabelText('Name'), 'Dr. Iyer')
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add doctor' }))
   expect(await screen.findByText('Doctor added')).toBeInTheDocument()
   expect(api.to(`POST ${CLINIC}/doctors`)[0]?.body).toEqual({ name: 'Dr. Iyer' })
+
+  await user.click(screen.getByRole('button', { name: 'Rename Dr. Rao' }))
+  await user.clear(screen.getByLabelText('Name'))
+  await user.type(screen.getByLabelText('Name'), 'Dr. S. Rao')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('Changes saved')).toBeInTheDocument()
+  expect(api.to(`PATCH ${DOCTOR}`)[0]?.body).toEqual({ name: 'Dr. S. Rao' })
+})
+
+it('shows staff the doctors without a way to change them', async () => {
+  renderApp('/settings/doctors', {}, 'staff')
+  expect(await screen.findByText('Dr. Rao')).toBeInTheDocument()
+  expect(screen.getByText(/^Only the clinic's owner can add, rename or delete/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add doctor' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Dr. Rao/ })).toBeNull()
+})
+
+it.each([
+  ['Add doctor', 'Add doctor', `POST ${CLINIC}/doctors`],
+  ['Rename Dr. Rao', 'Save changes', `PATCH ${DOCTOR}`],
+])('handles a 403 from "%s" when the role changed on the server', async (open, submit, route) => {
+  const { user } = renderApp('/settings/doctors', { [route]: { status: 403 } })
+  await user.click(await screen.findByRole('button', { name: open }))
+  const dialog = within(screen.getByRole('dialog'))
+  await user.type(dialog.getByLabelText('Name'), 'Dr. Iyer')
+  await user.click(dialog.getByRole('button', { name: submit }))
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Your login is not allowed to do this')
+})
+
+it.each(['/today', '/schedule'])('offers only the owner to add a first doctor on %s', async (path) => {
+  const routes = {
+    [`GET ${CLINIC}`]: { body: { ...clinic, doctors: [] } },
+    [`GET ${CLINIC}/bookings`]: { body: [] },
+  }
+  const { unmount } = renderApp(path, routes)
+  expect(await screen.findByRole('link', { name: 'Add a doctor' })).toBeInTheDocument()
+  unmount()
+  renderApp(path, routes, 'staff')
+  expect(await screen.findByText(/Ask the clinic's owner to add one/)).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Add a doctor' })).toBeNull()
 })
 
 it('explains why a doctor cannot be deleted', async () => {
