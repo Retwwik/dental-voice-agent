@@ -16,7 +16,10 @@ class Settings(BaseSettings):
 
     # Production unless told otherwise, so forgetting it fails safely.
     app_env: Literal["development", "production"] = "production"
-    database_url: str = "postgresql+psycopg://dental:dental@127.0.0.1:5432/dental"
+    # The API's restricted role. Row-level security applies to it.
+    database_url: str = "postgresql+psycopg://dental_app:dental_app@127.0.0.1:5432/dental"
+    # The tables' owner, for migrations and local commands. The API itself does not need it.
+    migration_database_url: str = "postgresql+psycopg://dental:dental@127.0.0.1:5432/dental"
     # Also the number of worker threads, so a request never waits for a connection.
     db_pool_size: int = 20
     jwt_secret: str = DEV_JWT_SECRET

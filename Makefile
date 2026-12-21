@@ -27,6 +27,7 @@ up: install db migrate
 
 migrate: install
 	$(PY) -m alembic upgrade head
+	$(PY) -m app.provision
 
 seed: install
 	$(PY) -m app.seed

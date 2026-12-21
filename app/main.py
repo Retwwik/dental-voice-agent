@@ -8,13 +8,14 @@ from sqlalchemy import text
 
 from app import blocks, bookings, rules, slots
 from app.config import check_settings, settings
-from app.db import SessionDep
+from app.db import SessionDep, check_app_role
 from app.errors import install_error_handler
 from app.logs import RequestLog, configure_logging, install_validation_handler
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    check_app_role()
     anyio.to_thread.current_default_thread_limiter().total_tokens = settings.db_pool_size
     yield
 

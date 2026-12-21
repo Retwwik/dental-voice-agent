@@ -9,12 +9,13 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import SessionDep
+from app.db import SessionDep, use_clinic
 from app.errors import NotFound
 from app.models import Clinic, Doctor
 
 
 def get_clinic(clinic_id: uuid.UUID, session: SessionDep) -> Clinic:
+    use_clinic(session, clinic_id)
     clinic = session.get(Clinic, clinic_id)
     if clinic is None:
         raise NotFound("clinic not found")

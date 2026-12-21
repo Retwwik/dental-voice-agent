@@ -2,14 +2,14 @@
 
 from sqlalchemy import select
 
-from app.db import SessionLocal
+from app.db import owner_session
 from app.models import Clinic, Doctor
 
 CLINIC_NAME = "Demo Dental Clinic"
 
 
 def main() -> None:
-    with SessionLocal() as session:
+    with owner_session() as session:
         clinic = session.scalar(select(Clinic).where(Clinic.name == CLINIC_NAME))
         if clinic is None:
             clinic = Clinic(name=CLINIC_NAME)

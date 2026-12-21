@@ -1,12 +1,20 @@
 import os
 
+from dotenv import dotenv_values
+from sqlalchemy import create_engine, make_url, text
+
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://dental:dental@127.0.0.1:5432/dental_test"
 )
+# Roles are shared by the whole server, so keep the password the development database uses.
+DEV_URL = os.environ.get("DATABASE_URL") or dotenv_values(".env").get("DATABASE_URL")
+APP_PASSWORD = (DEV_URL and make_url(DEV_URL).password) or "dental_app"
+APP_URL = make_url(TEST_DATABASE_URL).set(username="dental_app", password=APP_PASSWORD)
 # Must be set before anything imports app.config.
 os.environ["APP_ENV"] = "development"
 os.environ["CORS_ORIGINS"] = "https://app.example.com"
-os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["DATABASE_URL"] = APP_URL.render_as_string(hide_password=False)
+os.environ["MIGRATION_DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["DB_POOL_SIZE"] = "60"
 
 from datetime import UTC, datetime, timedelta  # noqa: E402
@@ -16,9 +24,9 @@ import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, make_url, text  # noqa: E402
 
-from app.db import SessionLocal  # noqa: E402
+from app import provision  # noqa: E402
+from app.db import owner_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base, Clinic, Doctor, Slot  # noqa: E402
 
@@ -35,8 +43,11 @@ def database():
         )
         if not found:
             conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+        # Two test runs on one server would otherwise change the shared role at the same time.
+        conn.execute(text("SELECT pg_advisory_lock(20261221)"))
+        command.upgrade(Config("alembic.ini"), "head")
+        provision.main()
     admin.dispose()
-    command.upgrade(Config("alembic.ini"), "head")
 
 
 @pytest.fixture(scope="session")
@@ -47,7 +58,7 @@ def client(database):
 
 @pytest.fixture(autouse=True)
 def clean_tables(database):
-    with SessionLocal() as session:
+    with owner_session() as session:
         tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
         session.execute(text(f"TRUNCATE {tables}"))
         session.commit()
@@ -55,7 +66,8 @@ def clean_tables(database):
 
 @pytest.fixture
 def db():
-    with SessionLocal() as session:
+    """Connects as the tables' owner, so it sees every clinic."""
+    with owner_session() as session:
         yield session
 
 

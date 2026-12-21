@@ -57,7 +57,9 @@ def test_a_crash_is_a_plain_500_and_does_not_log_the_failing_row(
         try:
             session.flush()
         except IntegrityError as error:
-            assert NAME in str(error)  # the leak this test is about
+            # Postgres hides the row from roles under row-level security, but not from others.
+            error.add_detail(f"Failing row contains ({NAME})")
+            assert NAME in str(error)
             raise
 
     monkeypatch.setattr(bookings, "confirm_booking", break_constraint)

@@ -1,7 +1,7 @@
 """One JSON object per log line, each with the request's ID.
 
 Bodies, query strings and raw paths are never logged. Exceptions are logged by type and location,
-without their message: Postgres puts the whole failing row in it, patient names included.
+without their message, which can hold data: Postgres may put a whole failing row in it.
 """
 
 import json

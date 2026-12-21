@@ -18,11 +18,14 @@ from helpers import held
 from sqlalchemy import func, select, text
 
 from app.config import settings
-from app.db import engine
+from app.db import owner_engine
 from app.main import app
 from app.models import Booking, Slot
 
 PARALLEL = 50
+# Shared by the client threads: setting up TLS 50 times is slow. Each request still gets its own
+# connection, and race() proves the overlap.
+HTTP = httpx.Client(timeout=60, trust_env=False, limits=httpx.Limits(max_connections=None))
 WAITING = text(
     "SELECT count(*) FROM pg_stat_activity"
     " WHERE datname = current_database() AND wait_event_type = 'Lock'"
@@ -48,7 +51,7 @@ def live_url(database):
 def race(action, count=PARALLEL):
     """Run action(0..count-1) in threads, released only once all are blocked in Postgres."""
     with ThreadPoolExecutor(count) as pool:
-        with engine.connect() as gate, engine.connect() as monitor:
+        with owner_engine().connect() as gate, owner_engine().connect() as monitor:
             monitor = monitor.execution_options(isolation_level="AUTOCOMMIT")
             gate.execute(select(Slot.id).order_by(Slot.id).with_for_update())
             futures = [pool.submit(action, n) for n in range(count)]
@@ -63,7 +66,7 @@ def race(action, count=PARALLEL):
 
 
 def post(url, body):
-    return httpx.post(url, json=body, timeout=60, trust_env=False)
+    return HTTP.post(url, json=body)
 
 
 def booking_body(slot, n, **fields):
@@ -133,7 +136,7 @@ def test_calls_swapping_slots_do_not_deadlock(live_url, db, tenant, make_slot):
 def test_sql_level_race_has_one_winner(db, make_slot):
     """The bare UPDATE, without the API, on 50 separate connections."""
     slot = make_slot()
-    dsn = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    dsn = owner_engine().url.set(drivername="postgresql").render_as_string(hide_password=False)
 
     def book(_):
         with psycopg.connect(dsn) as connection:
