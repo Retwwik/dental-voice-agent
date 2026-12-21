@@ -12,6 +12,7 @@ def test_settings_can_be_read_and_changed(client, tenant):
         "languages": ["en"],
         "timezone": "Asia/Kolkata",
         "max_concurrent_calls": 1,
+        "slot_window_weeks": 8,
         "doctors": [{"id": str(tenant.doctor_id), "name": "Dr. Alpha"}],
     }
     changes = {
@@ -20,6 +21,7 @@ def test_settings_can_be_read_and_changed(client, tenant):
         "languages": ["hi", "en-IN"],
         "timezone": "Asia/Dubai",
         "max_concurrent_calls": 3,
+        "slot_window_weeks": 4,
     }
     assert client.patch(tenant.url, json=changes).json() == before | changes
     assert client.patch(tenant.url, json={}).json() == before | changes
@@ -36,6 +38,8 @@ def test_settings_can_be_read_and_changed(client, tenant):
         {"timezone": "Mars/Olympus"},
         {"max_concurrent_calls": 0},
         {"max_concurrent_calls": 101},
+        {"slot_window_weeks": 0},
+        {"slot_window_weeks": 27},
     ],
     ids=str,
 )

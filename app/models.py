@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 
 from sqlalchemy import (
     CheckConstraint,
@@ -36,6 +36,7 @@ class Clinic(Base):
     __table_args__ = (
         CheckConstraint("cardinality(languages) > 0", name="ck_clinics_languages"),
         CheckConstraint("max_concurrent_calls BETWEEN 1 AND 100", name="ck_clinics_max_calls"),
+        CheckConstraint("slot_window_weeks BETWEEN 1 AND 26", name="ck_clinics_slot_window"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -46,6 +47,8 @@ class Clinic(Base):
     languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{en}")
     # Stored for the voice phase; nothing enforces it yet.
     max_concurrent_calls: Mapped[int] = mapped_column(server_default="1")
+    # How far ahead slots are generated from the rules.
+    slot_window_weeks: Mapped[int] = mapped_column(server_default="8")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -56,6 +59,9 @@ class Doctor(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     clinic_id: Mapped[uuid.UUID] = clinic_fk()
     name: Mapped[str]
+    # Last day the rolling window has covered. The daily top-up starts after it, so that slots
+    # deleted or moved by hand do not come back.
+    slots_generated_to: Mapped[date | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -139,6 +145,8 @@ class Slot(Base):
     # Why a day block left this slot blocked: "filler" was created to fill a gap, "closed" was open.
     # NULL means the slot was not blocked by a day block, so unblocking the day leaves it alone.
     day_block: Mapped[str | None]
+    # Only these are removed when the rules change. False for custom slots, and once moved by hand.
+    from_rule: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class Booking(Base):

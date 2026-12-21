@@ -19,6 +19,21 @@ def add_rule(client, tenant, day, start="09:00", end="11:00", minutes=30):
     return client.post(f"{tenant.doctor_url}/rules", json=body)
 
 
+def insert_rule(db, tenant, day, start="09:00", end="11:00", minutes=30):
+    """A rule for which no slots have been generated yet."""
+    rule = AvailabilityRule(
+        clinic_id=tenant.clinic_id,
+        doctor_id=tenant.doctor_id,
+        weekday=day.weekday(),
+        start_time=time.fromisoformat(start),
+        end_time=time.fromisoformat(end),
+        slot_minutes=minutes,
+    )
+    db.add(rule)
+    db.commit()
+    return rule
+
+
 def generate(client, tenant, first, last):
     body = {"from_date": first.isoformat(), "to_date": last.isoformat()}
     return client.post(f"{tenant.doctor_url}/slots/generate", json=body)
@@ -50,7 +65,7 @@ def test_bad_rules_are_rejected(client, tenant, fields):
 
 def test_generates_whole_slots_in_local_time_each_week(client, db, tenant):
     day = ist(1, 0).date()
-    add_rule(client, tenant, day, "09:00", "10:45")
+    insert_rule(db, tenant, day, "09:00", "10:45")
     response = generate(client, tenant, day, day + timedelta(days=7))
     assert response.json() == {"created": 6}
     assert starts(db) == ["09:00", "09:30", "10:00"] * 2
@@ -59,15 +74,15 @@ def test_generates_whole_slots_in_local_time_each_week(client, db, tenant):
 def test_generation_is_repeatable_and_keeps_custom_slots(client, db, tenant, make_slot):
     day = ist(1, 0).date()
     make_slot(start=ist(1, 9, 40), minutes=10)
-    add_rule(client, tenant, day)
+    insert_rule(db, tenant, day)
     assert generate(client, tenant, day, day).json() == {"created": 3}
     assert generate(client, tenant, day, day).json() == {"created": 0}
     assert starts(db) == ["09:00", "09:40", "10:00", "10:30"]
 
 
-def test_past_times_are_not_generated(client, tenant):
+def test_past_times_are_not_generated(client, db, tenant):
     day = ist(-1, 0).date()
-    add_rule(client, tenant, day)
+    insert_rule(db, tenant, day)
     assert generate(client, tenant, day, day).json() == {"created": 0}
 
 
@@ -77,10 +92,10 @@ def test_range_is_limited(client, tenant):
     assert generate(client, tenant, day, day + timedelta(days=92)).status_code == 422
 
 
-def test_large_generation(client, tenant):
+def test_large_generation(client, db, tenant):
     day = ist(1, 0).date()
     for offset in range(7):
-        add_rule(client, tenant, day + timedelta(days=offset), "00:00", "23:55", 5)
+        insert_rule(db, tenant, day + timedelta(days=offset), "00:00", "23:55", 5)
     created = generate(client, tenant, day, day + timedelta(days=91)).json()["created"]
     assert created == 92 * 287
 

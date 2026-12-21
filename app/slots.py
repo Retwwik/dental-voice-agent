@@ -124,6 +124,8 @@ def update_slot(
         raise Invalid("end_ts must be after start_ts")
     if changes.start_ts is not None:
         _require_future(start)
+    if (start, end) != (slot.start_ts, slot.end_ts):
+        slot.from_rule = False  # now a custom slot, which changing a rule must not remove
     slot.start_ts, slot.end_ts = start, end
     if changes.status is not None:
         slot.status = changes.status

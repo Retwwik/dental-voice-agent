@@ -46,10 +46,22 @@ PyJWT, argon2-cffi, pytest.
 ### Slots
 - Columns: `id, clinic_id, doctor_id, start_ts, end_ts, status, hold_expires_at`, where status is
   `available | held | booked | blocked`.
-- Supporting columns: `hold_token`, `held_by_call_id`, `block_on_cancel`, `day_block`.
+- Supporting columns: `hold_token`, `held_by_call_id`, `block_on_cancel`, `day_block`, `from_rule`.
 - A doctor's slots can never overlap (Postgres exclusion constraint).
 - `get_available_slots` returns only future slots. Dates are read, and times shown, in the clinic's
   timezone (default `Asia/Kolkata`). Timestamps are stored as `timestamptz`; API input must carry an offset.
+
+### Automatic slots
+- Changing a rule regenerates the doctor's slots in the same transaction, from today to the end of the
+  window (`clinics.slot_window_weeks`, default 8).
+- Only future open slots with `from_rule` that match no rule are removed. Open includes expired holds.
+  Moving a slot clears `from_rule`. Slots from before the column existed are treated as custom.
+- `doctors.slots_generated_to` is how far the window has been filled. The top-up starts after it, so
+  slots deleted or moved by hand do not come back every day.
+- `app/top_up.py` runs daily in production. It lists clinics as the tables' owner, then works in each as
+  `dental_app` with `use_clinic`, committing per doctor. It must stay safe to rerun.
+- Unblocking a day also applies the rules to it, since they could not while it was blocked.
+- Removing a slot sets `slot_id` to NULL on its cancelled bookings.
 
 ### Bookings
 - Store ONLY `booking_id, clinic_id, doctor_id, slot_id, start_ts, end_ts, patient_name, patient_phone, status, language, created_at`.
@@ -90,7 +102,8 @@ PyJWT, argon2-cffi, pytest.
 - `APP_ENV` defaults to `production`, which ignores `.env` and refuses default secrets. Make sets
   `development`.
 - `DATABASE_URL` is the restricted role. `MIGRATION_DATABASE_URL` is the owner of the tables, used by
-  migrations, `make seed` and `make create-owner`, and by `owner_session` in tests. Never use it in a request.
+  migrations, `make seed`, `make create-owner` and `make top-up-slots` (only to list clinics), and by
+  `owner_session` in tests. Never use it in a request.
 - Logs are JSON with a request ID. Never log bodies, query strings, raw paths, tokens, names or phone
   numbers. Exceptions are logged without their message, which can contain a whole row.
 

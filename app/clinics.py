@@ -45,6 +45,7 @@ class ClinicUpdate(BaseModel):
     ) = None
     timezone: Annotated[str, AfterValidator(check_timezone)] | None = None
     max_concurrent_calls: Annotated[int, Field(ge=1, le=100)] | None = None
+    slot_window_weeks: Annotated[int, Field(ge=1, le=26)] | None = None
 
 
 class DoctorName(BaseModel):
@@ -61,6 +62,7 @@ class ClinicOut(BaseModel):
     languages: list[str]
     timezone: str
     max_concurrent_calls: int
+    slot_window_weeks: int
     doctors: list[DoctorName]
 
     @classmethod
@@ -72,6 +74,7 @@ class ClinicOut(BaseModel):
             languages=clinic.languages,
             timezone=clinic.timezone,
             max_concurrent_calls=clinic.max_concurrent_calls,
+            slot_window_weeks=clinic.slot_window_weeks,
             doctors=[DoctorName(id=doctor.id, name=doctor.name) for doctor in doctors],
         )
 
