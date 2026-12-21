@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app import blocks, bookings, rules, slots
+from app import auth, blocks, bookings, rules, slots
 from app.config import check_settings, settings
 from app.db import SessionDep, check_app_role
 from app.errors import install_error_handler
@@ -31,12 +31,14 @@ app.add_middleware(RequestLog)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
+    allow_credentials=True,  # the refresh cookie
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["X-Request-ID"],
 )
 install_error_handler(app)
 install_validation_handler(app)
+app.include_router(auth.router)
 app.include_router(slots.router)
 app.include_router(rules.router)
 app.include_router(blocks.router)
