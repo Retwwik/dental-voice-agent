@@ -99,7 +99,8 @@ def test_the_role_cannot_create_clinics_or_delete_bookings():
 
 def test_the_setting_lasts_for_a_session_but_not_on_the_connection(tenant):
     count = select(text("count(*)")).select_from(Doctor)
-    with SessionLocal() as session:
+    one_connection = create_engine(engine.url, pool_size=1, max_overflow=0)
+    with SessionLocal(bind=one_connection) as session:
         use_clinic(session, tenant.clinic_id)
         assert session.scalar(count) == 1
         pid = session.scalar(text("SELECT pg_backend_pid()"))
@@ -107,9 +108,10 @@ def test_the_setting_lasts_for_a_session_but_not_on_the_connection(tenant):
         assert session.scalar(count) == 1  # set again in the second transaction
         session.rollback()
         assert session.scalar(count) == 1
-    with engine.connect() as connection:
+    with one_connection.connect() as connection:
         assert connection.scalar(text("SELECT pg_backend_pid()")) == pid  # the same connection
         assert connection.scalar(count) == 0
+    one_connection.dispose()
 
 
 def test_lookup_functions_are_locked_down(db):
