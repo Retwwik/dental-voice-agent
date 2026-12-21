@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app import auth, blocks, bookings, clinics, doctors, rules, slots
+from app import api_keys, auth, blocks, bookings, clinics, doctors, rules, slots, users
 from app.config import check_settings, settings
 from app.db import SessionDep, check_app_role
 from app.errors import install_error_handler
@@ -40,6 +40,8 @@ install_error_handler(app)
 install_validation_handler(app)
 app.include_router(auth.router)
 app.include_router(clinics.router)
+app.include_router(users.router)
+app.include_router(api_keys.router)
 app.include_router(doctors.router)
 app.include_router(slots.router)
 app.include_router(rules.router)

@@ -19,7 +19,7 @@ SLOT = {"start_ts": ist(3, 9).isoformat(), "end_ts": ist(3, 10).isoformat()}
 RULE = {"weekday": 1, "start_time": "09:00", "end_time": "10:00", "slot_minutes": 30}
 PATIENT = {"patient_name": "Asha", "patient_phone": "+919876543210"}
 
-USERS, EVERYONE = {"owner", "staff"}, {"owner", "staff", "agent"}
+OWNER, USERS, EVERYONE = {"owner"}, {"owner", "staff"}, {"owner", "staff", "agent"}
 CLINIC = "/clinics/{clinic_id}"
 DOCTOR = f"{CLINIC}/doctors/{{doctor_id}}"
 
@@ -34,6 +34,13 @@ PROTECTED = {
     ("POST", "/auth/logout-all"): (USERS, None),
     ("GET", CLINIC): (EVERYONE, None),
     ("PATCH", CLINIC): (USERS, {"agent_name": "Mira"}),
+    ("GET", f"{CLINIC}/users"): (OWNER, None),
+    ("POST", f"{CLINIC}/users"): (OWNER, {"email": "new@x.example", "password": "p" * 12}),
+    ("PATCH", f"{CLINIC}/users/{{user_id}}"): (OWNER, {"is_active": False}),
+    ("DELETE", f"{CLINIC}/users/{{user_id}}"): (OWNER, None),
+    ("GET", f"{CLINIC}/api-keys"): (OWNER, None),
+    ("POST", f"{CLINIC}/api-keys"): (OWNER, {"name": "agent"}),
+    ("POST", f"{CLINIC}/api-keys/{{key_id}}/revoke"): (OWNER, None),
     ("GET", f"{CLINIC}/doctors"): (USERS, None),
     ("POST", f"{CLINIC}/doctors"): (USERS, {"name": "Dr. New"}),
     ("GET", DOCTOR): (USERS, None),
@@ -169,7 +176,8 @@ def test_missing_and_invalid_credentials_are_refused(anonymous, db, ours, route)
 def test_roles(anonymous, ours, route, role):
     response = call(anonymous, route, ours.ids, ours.headers[role])
     if role in PROTECTED[route][0]:
-        assert response.status_code not in (401, 403, 404, 422), response.text
+        # 409: this doctor and this booking have history, so some changes conflict.
+        assert response.status_code in (200, 201, 204, 409), response.text
     else:
         assert response.status_code == 403
 
