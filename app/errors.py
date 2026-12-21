@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -29,10 +29,16 @@ def install_error_handler(app: FastAPI) -> None:
 
 
 @contextmanager
-def overlap_as_conflict() -> Iterator[None]:
+def constraint_as_conflict(constraint: str, message: str) -> Iterator[None]:
     try:
         yield
     except IntegrityError as error:
-        if error.orig.diag.constraint_name == "ex_slots_no_overlap":
-            raise Conflict("slot overlaps another slot for this doctor") from error
+        if error.orig.diag.constraint_name == constraint:
+            raise Conflict(message) from error
         raise
+
+
+def overlap_as_conflict() -> AbstractContextManager[None]:
+    return constraint_as_conflict(
+        "ex_slots_no_overlap", "slot overlaps another slot for this doctor"
+    )

@@ -10,7 +10,7 @@ endif
 # The app assumes production unless told otherwise.
 export APP_ENV ?= development
 
-.PHONY: install db up migrate seed run test lint down
+.PHONY: install db up migrate seed create-owner run test lint down
 
 install: .venv/pyvenv.cfg
 
@@ -31,6 +31,10 @@ migrate: install
 
 seed: install
 	$(PY) -m app.seed
+
+# Asks for the details, or reads CLINIC_NAME, OWNER_EMAIL and OWNER_PASSWORD.
+create-owner: install
+	$(PY) -m app.create_owner
 
 run: install
 	$(PY) -m uvicorn app.main:app --reload

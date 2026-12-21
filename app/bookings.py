@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionDep
 from app.errors import Conflict, NotFound
+from app.fields import LanguageCode, ShortText
 from app.models import E164_PATTERN, Booking, Clinic, Slot
 from app.slots import CLEARED_HOLD, SlotOut, is_open, require_slot
 from app.tenancy import ClinicDep, day_after, get_doctor, local_midnight
@@ -17,14 +18,6 @@ from app.tenancy import ClinicDep, day_after, get_doctor, local_midnight
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["bookings"])
 
 HOLD_DURATION = timedelta(minutes=2)
-
-# Control characters are refused; Postgres text cannot store NUL.
-ShortText = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]+$"
-    ),
-]
 
 
 class HoldRequest(BaseModel):
@@ -47,7 +40,7 @@ class BookingCreate(BaseModel):
         str,
         StringConstraints(pattern=E164_PATTERN),
     ]
-    language: Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}(-[A-Z]{2})?$")] = "en"
+    language: LanguageCode = "en"
 
 
 class BookingOut(BaseModel):
