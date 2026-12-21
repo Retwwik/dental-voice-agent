@@ -13,7 +13,7 @@ from app.doctors import list_doctors
 from app.errors import Conflict
 from app.fields import LanguageCode, ShortText
 from app.models import Clinic, Doctor, Slot
-from app.tenancy import AgentClinicDep, ClinicDep
+from app.tenancy import AgentClinicDep, OwnerClinicDep
 
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["clinic"])
 
@@ -101,7 +101,9 @@ def get_clinic_route(clinic: AgentClinicDep, session: SessionDep) -> ClinicOut:
 
 
 @router.patch("")
-def update_clinic_route(body: ClinicUpdate, clinic: ClinicDep, session: SessionDep) -> ClinicOut:
+def update_clinic_route(
+    body: ClinicUpdate, clinic: OwnerClinicDep, session: SessionDep
+) -> ClinicOut:
     update_clinic(session, clinic, body)
     doctors = list_doctors(session, clinic.id)
     session.commit()

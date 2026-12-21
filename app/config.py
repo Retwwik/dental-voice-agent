@@ -7,6 +7,7 @@ from sqlalchemy import make_url
 DEV_JWT_SECRET = "development-only-jwt-secret-never-use-in-production"
 DEFAULT_DB_PASSWORDS = {None, "", "dental", "dental_app"}
 MIN_SECRET_LENGTH = 32
+DEV_ORIGIN = "http://localhost:3000"  # make web
 
 
 class Settings(BaseSettings):
@@ -23,8 +24,9 @@ class Settings(BaseSettings):
     # Also the number of worker threads, so a request never waits for a connection.
     db_pool_size: int = 20
     jwt_secret: str = DEV_JWT_SECRET
-    # Comma-separated origins of browser apps, such as https://app.example.com
-    cors_origins: str = ""
+    # Comma-separated origins of browser apps, such as https://app.example.com. When it is not set,
+    # development allows DEV_ORIGIN and production allows none.
+    cors_origins: str | None = None
 
     @property
     def is_production(self) -> bool:
@@ -32,6 +34,8 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins(self) -> list[str]:
+        if self.cors_origins is None:
+            return [] if self.is_production else [DEV_ORIGIN]
         origins = (origin.strip().rstrip("/") for origin in self.cors_origins.split(","))
         return [origin for origin in origins if origin]
 

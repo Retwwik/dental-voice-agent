@@ -17,6 +17,7 @@ from app.tenancy import (
     day_after,
     get_doctor,
     local_midnight,
+    local_period,
     lock_doctor,
 )
 
@@ -67,6 +68,13 @@ class SlotOut(BaseModel):
         )
 
 
+class ScheduleOut(BaseModel):
+    """A doctor's slots of every status, and the days closed by block-day."""
+
+    slots: list[SlotOut]
+    blocked_dates: list[date]
+
+
 def is_open() -> ColumnElement[bool]:
     """Available, or held by a hold that has expired."""
     return or_(
@@ -98,6 +106,40 @@ def get_available_slots(
     if to_date is not None:
         query = query.where(Slot.start_ts < local_midnight(clinic, day_after(to_date)))
     return list(session.scalars(query.order_by(Slot.start_ts, Slot.id)))
+
+
+def get_schedule(
+    session: Session, clinic: Clinic, doctor_id: uuid.UUID, from_date: date, to_date: date
+) -> tuple[list[tuple[Slot, str]], list[date]]:
+    """Slots that start in the range, each with its status now, and the blocked days.
+
+    Blocking a day fills its gaps with "filler" slots. They only mark the day as blocked, so they
+    are reported as a date and not as slots.
+    """
+    get_doctor(session, clinic.id, doctor_id)
+    start, end = local_period(clinic, from_date, to_date)
+    rows = session.execute(
+        select(Slot, is_open())
+        .where(
+            Slot.clinic_id == clinic.id,
+            Slot.doctor_id == doctor_id,
+            Slot.start_ts >= start,
+            Slot.start_ts < end,
+        )
+        .order_by(Slot.start_ts)
+    ).all()
+    zone = ZoneInfo(clinic.timezone)
+    blocked = {slot.start_ts.astimezone(zone).date() for slot, _ in rows if is_filler(slot)}
+    slots = [
+        (slot, "available" if is_open_now else slot.status)
+        for slot, is_open_now in rows
+        if not is_filler(slot)
+    ]
+    return slots, sorted(blocked)
+
+
+def is_filler(slot: Slot) -> bool:
+    return slot.day_block == "filler"
 
 
 def create_slot(
@@ -182,6 +224,18 @@ def list_available_slots_route(
     slots = get_available_slots(session, clinic, doctor_id, from_date, to_date)
     # An expired hold is still stored as "held", but callers can take it.
     return [SlotOut.build(slot, clinic, status="available") for slot in slots]
+
+
+@router.get("/doctors/{doctor_id}/slots")
+def get_schedule_route(
+    doctor_id: uuid.UUID, clinic: ClinicDep, session: SessionDep, from_date: date, to_date: date
+) -> ScheduleOut:
+    """For the clinic's own calendar: past, held, booked and blocked slots too. Up to 31 days."""
+    slots, blocked_dates = get_schedule(session, clinic, doctor_id, from_date, to_date)
+    return ScheduleOut(
+        slots=[SlotOut.build(slot, clinic, status) for slot, status in slots],
+        blocked_dates=blocked_dates,
+    )
 
 
 @router.post("/doctors/{doctor_id}/slots", status_code=201)

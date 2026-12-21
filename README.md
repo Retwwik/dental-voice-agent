@@ -1,9 +1,10 @@
-# Dental clinic booking backend
+# Dental clinic booking
 
 [![CI](https://github.com/Retwwik/dental-voice-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Retwwik/dental-voice-agent/actions/workflows/ci.yml)
 
 Multi-tenant booking API for dental clinics: slots, weekly availability, holds and bookings, with
-logins for clinic staff and API keys for voice agents. There is no voice agent or frontend yet.
+logins for clinic staff and API keys for voice agents. It includes a web app for doctors and staff.
+There is no voice agent yet.
 Design decisions are in [CLAUDE.md](CLAUDE.md).
 
 ## Quick start
@@ -25,6 +26,66 @@ the end of its [rolling window](#automatic-slots). To change the defaults, copy 
 
 If you have a `.env` from Phase 1, copy the two database URLs from `.env.example`: the API now uses
 its own restricted database role. A demo clinic from Phase 1 has no login, so run `make seed` again.
+
+## The doctor app
+
+A web app for doctors and staff, in [web/](web), that can be installed on a phone. You also need
+Node 22.12 or later.
+
+```sh
+make run    # the API, in one terminal
+make web    # the app at http://localhost:3000, in another
+```
+
+Log in with the email and password that `make seed` printed. Use Chrome, Edge or Firefox for this:
+Safari may refuse the login cookie without HTTPS.
+
+| Command | Purpose |
+|---|---|
+| `make web-check` | Lint, type-check, unit tests and build |
+| `make e2e` | End-to-end tests in Chromium, against the real API and a separate `dental_e2e` database |
+| `make web-types` | Update the app's API types after changing an endpoint. CI fails if they are out of date |
+
+The app logs out after 30 minutes without activity, in every tab, with a warning one minute before.
+Time while the app is closed counts too. To change this, edit `IDLE_LIMIT_MS` and `IDLE_WARNING_MS` in
+[web/src/config.ts](web/src/config.ts). All text is in
+[web/src/locales/en.json](web/src/locales/en.json), ready to translate.
+
+### On your phone, over Wi-Fi
+
+A phone needs HTTPS with a certificate it trusts, both to log in and to install the app.
+[mkcert](https://github.com/FiloSottile/mkcert) makes one for your computer.
+
+1. Install mkcert (`winget install FiloSottile.mkcert`, or `brew install mkcert`) and open a new
+   terminal. Run `mkcert -install` once.
+2. Find your computer's address on the Wi-Fi with `ipconfig` (Windows) or `ifconfig`. The steps below
+   use `192.168.1.20`. Then run `make web-cert HOST=192.168.1.20`.
+3. Allow the phone's origin in the API. Copy `.env.example` to `.env` if you have none, and set:
+
+   ```sh
+   CORS_ORIGINS=http://localhost:3000,https://192.168.1.20:3000
+   ```
+
+   It is the address the phone opens, with `https`, the port, and no slash at the end.
+4. Trust the certificate on the phone. `mkcert -CAROOT` prints a folder; send **only** `rootCA.pem` from
+   it to the phone. Never share `rootCA-key.pem`: whoever has it can imitate any website to that phone.
+   - **Android:** Settings, search for "CA certificate", and install the file.
+   - **iPhone:** open the file, install it under Settings > General > VPN & Device Management, then turn it
+     on under Settings > General > About > Certificate Trust Settings.
+5. Restart `make run`, and run `make web-https` instead of `make web`. If Windows asks, allow Node.js on
+   private networks.
+6. Open `https://192.168.1.20:3000` on the phone and log in. To install it, choose "Install app" or "Add
+   to Home screen" in Chrome's menu, or Share > Add to Home Screen in Safari.
+
+`make web-https` serves a production build, so run it again to see changes. Anyone on the same network can
+open the app, so use a network you trust, and demo data only. If the computer's address changes, repeat
+steps 2, 3 and 5. Remove the certificate from the phone when you no longer need it.
+
+| Problem | Likely cause |
+|---|---|
+| "This address is not allowed to log in" | Step 3: the origin does not match exactly, or the API was not restarted |
+| The browser warns about the certificate, or offers no install | Step 4: the certificate is not trusted yet |
+| The page does not open at all | The firewall, or the phone is on another network |
 
 ## Logging in
 
@@ -57,16 +118,19 @@ Voice agents send an API key as `X-API-Key: <key>` instead.
 
 Every path starts with `/clinics/{clinic_id}`.
 
-Staff can use everything except users and API keys, which are for the owner.
+Staff can use everything except the endpoints marked "Owner".
 Endpoints marked "agent" also accept an API key.
 
 | Method and path | Purpose | Agent |
 |---|---|---|
 | `GET /` (the clinic path itself) | Clinic settings, and the doctors' names | agent |
-| `PATCH /` (the clinic path itself) | Change name, agent name, languages, timezone, `max_concurrent_calls` or `slot_window_weeks` | |
-| `GET, POST /doctors` | List or add doctors | |
-| `GET, PATCH, DELETE /doctors/{doctor_id}` | Read, rename or delete a doctor | |
+| `PATCH /` (the clinic path itself) | Owner: change name, agent name, languages, timezone, `max_concurrent_calls` or `slot_window_weeks` | |
+| `GET /doctors` | List doctors | |
+| `POST /doctors` | Owner: add a doctor | |
+| `GET /doctors/{doctor_id}` | Read a doctor | |
+| `PATCH, DELETE /doctors/{doctor_id}` | Owner: rename or delete a doctor | |
 | `GET /slots?doctor_id=&from_date=&to_date=` | List available future slots | agent |
+| `GET /doctors/{doctor_id}/slots?from_date=&to_date=` | A doctor's whole calendar for up to 31 days: slots of every status, and the days closed by block-day | |
 | `POST /doctors/{doctor_id}/slots` | Create a slot at any time, such as 12:20 | |
 | `PATCH /slots/{slot_id}` | Move, resize, block or reopen a slot | |
 | `DELETE /slots/{slot_id}` | Delete a slot that has no booking history | |
@@ -78,6 +142,7 @@ Endpoints marked "agent" also accept an API key.
 | `POST /slots/{slot_id}/hold` | Hold a slot for a call for 2 minutes | agent |
 | `POST /bookings` | Confirm a booking, with or without a hold | agent |
 | `POST /bookings/{booking_id}/cancel` | Cancel a booking | agent |
+| `GET /bookings?from_date=&to_date=&status=&doctor_id=` | List the clinic's bookings for up to 31 days | |
 | `GET /doctors/{doctor_id}/bookings?from_date=&to_date=&status=` | List a doctor's bookings | |
 | `GET, POST /users` | Owner: list users or add a staff login | |
 | `PATCH, DELETE /users/{user_id}` | Owner: deactivate, reactivate or delete a staff login | |
@@ -144,7 +209,7 @@ production, and the API refuses to start with missing or default secrets.
 | `APP_ENV` | both | `production`, which is the default |
 | `DATABASE_URL` | both | Must use the role `dental_app`, with a password you choose |
 | `JWT_SECRET` | API | At least 32 random characters, such as from `openssl rand -hex 32` |
-| `CORS_ORIGINS` | API | Origins of the browser apps, comma-separated, `https` only |
+| `CORS_ORIGINS` | API | Origins of the doctor app and other browser apps, comma-separated, `https` only |
 | `DB_POOL_SIZE` | API | Database connections and worker threads per process, 20 by default |
 | `FORWARDED_ALLOW_IPS` | API | Address of your proxy. Without it, every login seems to come from the proxy and shares its limit |
 | `MIGRATION_DATABASE_URL` | commands | The owner of the tables. Do not give it to the API |
@@ -158,7 +223,43 @@ and once after upgrading to the version that adds it. Without it, clinics run ou
 their window. It needs both database URLs. It exits with status 1 if any doctor failed, after finishing
 the others, so alert on that; running it again is always safe.
 
+### The doctor app in production
+
+`npm --prefix web ci`, then `npm --prefix web run build`, creates static files in `web/dist`.
+
+**Serve the app and the API from one domain**, such as `https://app.example.com`. Send `/auth` and
+`/clinics` to the API, and everything else to `web/dist`, falling back to `index.html`. With nginx:
+
+```nginx
+location ~ ^/(auth|clinics)(/|$) {
+    proxy_pass http://api:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+location / {
+    root /srv/web;
+    try_files $uri /index.html;
+    add_header Cache-Control "no-cache";
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+}
+```
+
+- Set `CORS_ORIGINS=https://app.example.com`. It is needed even on one domain, because the API checks the
+  origin of every request that uses the login cookie. Set `FORWARDED_ALLOW_IPS` to the proxy's address.
+- Do not move the API under a prefix such as `/api`: the cookie is only sent to `/auth`.
+- **Two subdomains of one site** also work, such as `app.example.com` and `api.example.com`. Build with
+  `VITE_API_URL=https://api.example.com`, and add that address to the policy as
+  `connect-src 'self' https://api.example.com`. Different sites do not work: browsers would not send the
+  cookie.
+- Do not let a proxy or CDN cache `/auth` or `/clinics`.
+
 ## Known limitations
+
+- **A lost connection can log someone out.** If a phone drops offline just as its login is renewed, the
+  server may already have used up the old refresh token. The next attempt then looks like reuse, and they
+  must log in again.
+- **The app needs a connection.** Offline it opens, but shows no bookings, because it never stores any.
 
 - **No password reset or change**, email verification or two-factor login. If a staff member forgets
   their password, the owner deletes the login and creates it again. An owner needs database access.

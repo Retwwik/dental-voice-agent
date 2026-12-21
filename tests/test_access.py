@@ -15,6 +15,7 @@ from app.security import digest, new_secret
 from app.tokens import issue_access_token
 
 DAY = ist(3, 0).date().isoformat()
+DAYS = {"from_date": DAY, "to_date": DAY}
 SLOT = {"start_ts": ist(3, 9).isoformat(), "end_ts": ist(3, 10).isoformat()}
 RULE = {"weekday": 1, "start_time": "09:00", "end_time": "10:00", "slot_minutes": 30}
 PATIENT = {"patient_name": "Asha", "patient_phone": "+919876543210"}
@@ -29,11 +30,11 @@ PUBLIC = {
     ("POST", "/auth/refresh"),
     ("POST", "/auth/logout"),
 }
-# (method, path): (roles allowed, a valid body)
+# (method, path): (roles allowed, a valid body, or a valid query for GET)
 PROTECTED = {
     ("POST", "/auth/logout-all"): (USERS, None),
     ("GET", CLINIC): (EVERYONE, None),
-    ("PATCH", CLINIC): (USERS, {"agent_name": "Mira"}),
+    ("PATCH", CLINIC): (OWNER, {"agent_name": "Mira"}),
     ("GET", f"{CLINIC}/users"): (OWNER, None),
     ("POST", f"{CLINIC}/users"): (OWNER, {"email": "new@x.example", "password": "p" * 12}),
     ("PATCH", f"{CLINIC}/users/{{user_id}}"): (OWNER, {"is_active": False}),
@@ -42,18 +43,20 @@ PROTECTED = {
     ("POST", f"{CLINIC}/api-keys"): (OWNER, {"name": "agent"}),
     ("POST", f"{CLINIC}/api-keys/{{key_id}}/revoke"): (OWNER, None),
     ("GET", f"{CLINIC}/doctors"): (USERS, None),
-    ("POST", f"{CLINIC}/doctors"): (USERS, {"name": "Dr. New"}),
+    ("POST", f"{CLINIC}/doctors"): (OWNER, {"name": "Dr. New"}),
     ("GET", DOCTOR): (USERS, None),
-    ("PATCH", DOCTOR): (USERS, {"name": "Dr. Renamed"}),
-    ("DELETE", DOCTOR): (USERS, None),
+    ("PATCH", DOCTOR): (OWNER, {"name": "Dr. Renamed"}),
+    ("DELETE", DOCTOR): (OWNER, None),
     ("GET", f"{CLINIC}/slots"): (EVERYONE, None),
     ("PATCH", f"{CLINIC}/slots/{{slot_id}}"): (USERS, {"status": "blocked"}),
     ("DELETE", f"{CLINIC}/slots/{{slot_id}}"): (USERS, None),
     ("POST", f"{CLINIC}/slots/{{slot_id}}/hold"): (EVERYONE, {"call_id": "call-1"}),
     ("POST", f"{CLINIC}/bookings"): (EVERYONE, PATIENT | {"slot_id": "{slot_id}"}),
     ("POST", f"{CLINIC}/bookings/{{booking_id}}/cancel"): (EVERYONE, None),
+    ("GET", f"{CLINIC}/bookings"): (USERS, DAYS | {"doctor_id": "{doctor_id}"}),
+    ("GET", f"{DOCTOR}/slots"): (USERS, DAYS),
     ("POST", f"{DOCTOR}/slots"): (USERS, SLOT),
-    ("POST", f"{DOCTOR}/slots/generate"): (USERS, {"from_date": DAY, "to_date": DAY}),
+    ("POST", f"{DOCTOR}/slots/generate"): (USERS, DAYS),
     ("GET", f"{DOCTOR}/bookings"): (USERS, None),
     ("POST", f"{DOCTOR}/block-day"): (USERS, {"date": DAY}),
     ("POST", f"{DOCTOR}/unblock-day"): (USERS, {"date": DAY}),
@@ -123,10 +126,12 @@ def theirs(other_tenant, populate):
 
 def call(client, route, ids, headers):
     method, path = route
-    body = PROTECTED[route][1]
-    if body and "slot_id" in body:
-        body = body | {"slot_id": str(ids["slot_id"])}
-    return client.request(method, path.format(**ids), json=body, headers=headers)
+    data = PROTECTED[route][1]
+    if data:
+        # A value such as "{slot_id}" stands for that ID.
+        data = {k: str(ids[k]) if v == f"{{{k}}}" else v for k, v in data.items()}
+    sent = {"params": data} if method == "GET" else {"json": data}
+    return client.request(method, path.format(**ids), headers=headers, **sent)
 
 
 def rows_of(db, clinic_id):
