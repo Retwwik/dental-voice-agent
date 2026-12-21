@@ -7,6 +7,9 @@ else
   PY := ".venv/bin/python"
 endif
 
+# The app assumes production unless told otherwise.
+export APP_ENV ?= development
+
 .PHONY: install db up migrate seed run test lint down
 
 install: .venv/pyvenv.cfg

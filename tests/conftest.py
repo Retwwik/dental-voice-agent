@@ -4,6 +4,8 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://dental:dental@127.0.0.1:5432/dental_test"
 )
 # Must be set before anything imports app.config.
+os.environ["APP_ENV"] = "development"
+os.environ["CORS_ORIGINS"] = "https://app.example.com"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["DB_POOL_SIZE"] = "60"
 
