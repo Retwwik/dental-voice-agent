@@ -32,6 +32,13 @@ PUBLIC = {
 # (method, path): (roles allowed, a valid body)
 PROTECTED = {
     ("POST", "/auth/logout-all"): (USERS, None),
+    ("GET", CLINIC): (EVERYONE, None),
+    ("PATCH", CLINIC): (USERS, {"agent_name": "Mira"}),
+    ("GET", f"{CLINIC}/doctors"): (USERS, None),
+    ("POST", f"{CLINIC}/doctors"): (USERS, {"name": "Dr. New"}),
+    ("GET", DOCTOR): (USERS, None),
+    ("PATCH", DOCTOR): (USERS, {"name": "Dr. Renamed"}),
+    ("DELETE", DOCTOR): (USERS, None),
     ("GET", f"{CLINIC}/slots"): (EVERYONE, None),
     ("PATCH", f"{CLINIC}/slots/{{slot_id}}"): (USERS, {"status": "blocked"}),
     ("DELETE", f"{CLINIC}/slots/{{slot_id}}"): (USERS, None),
