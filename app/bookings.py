@@ -44,12 +44,15 @@ class BookingCreate(BaseModel):
 
 
 class BookingOut(BaseModel):
-    """Slot times are in the clinic's timezone."""
+    """The times when it was booked, in the clinic's timezone.
+
+    slot_id is null if the booking was cancelled and its slot has since been removed.
+    """
 
     booking_id: uuid.UUID
     clinic_id: uuid.UUID
     doctor_id: uuid.UUID
-    slot_id: uuid.UUID
+    slot_id: uuid.UUID | None
     start_ts: datetime
     end_ts: datetime
     patient_name: str
@@ -59,15 +62,15 @@ class BookingOut(BaseModel):
     created_at: datetime
 
     @classmethod
-    def build(cls, booking: Booking, slot: Slot, clinic: Clinic) -> Self:
+    def build(cls, booking: Booking, clinic: Clinic) -> Self:
         zone = ZoneInfo(clinic.timezone)
         return cls(
             booking_id=booking.booking_id,
             clinic_id=booking.clinic_id,
             doctor_id=booking.doctor_id,
             slot_id=booking.slot_id,
-            start_ts=slot.start_ts.astimezone(zone),
-            end_ts=slot.end_ts.astimezone(zone),
+            start_ts=booking.start_ts.astimezone(zone),
+            end_ts=booking.end_ts.astimezone(zone),
             patient_name=booking.patient_name,
             patient_phone=booking.patient_phone,
             status=booking.status,
@@ -76,12 +79,11 @@ class BookingOut(BaseModel):
         )
 
 
-def bookings_with_slots(clinic_id: uuid.UUID) -> Select[tuple[Booking, Slot]]:
+def select_bookings(clinic_id: uuid.UUID) -> Select[tuple[Booking]]:
     return (
-        select(Booking, Slot)
-        .join(Slot, and_(Slot.id == Booking.slot_id, Slot.clinic_id == Booking.clinic_id))
+        select(Booking)
         .where(Booking.clinic_id == clinic_id)
-        .order_by(Slot.start_ts, Booking.created_at)
+        .order_by(Booking.start_ts, Booking.created_at)
     )
 
 
@@ -92,17 +94,17 @@ def list_doctor_bookings(
     from_date: date | None = None,
     to_date: date | None = None,
     status: str | None = None,
-) -> list[tuple[Booking, Slot]]:
+) -> list[Booking]:
     """Dates are inclusive and in the clinic's timezone."""
     get_doctor(session, clinic.id, doctor_id)
-    query = bookings_with_slots(clinic.id).where(Booking.doctor_id == doctor_id)
+    query = select_bookings(clinic.id).where(Booking.doctor_id == doctor_id)
     if from_date is not None:
-        query = query.where(Slot.start_ts >= local_midnight(clinic, from_date))
+        query = query.where(Booking.start_ts >= local_midnight(clinic, from_date))
     if to_date is not None:
-        query = query.where(Slot.start_ts < local_midnight(clinic, day_after(to_date)))
+        query = query.where(Booking.start_ts < local_midnight(clinic, day_after(to_date)))
     if status is not None:
         query = query.where(Booking.status == status)
-    return [(booking, slot) for booking, slot in session.execute(query)]
+    return list(session.scalars(query))
 
 
 def hold_slot(session: Session, clinic_id: uuid.UUID, slot_id: uuid.UUID, call_id: str) -> Slot:
@@ -158,7 +160,7 @@ def hold_slot(session: Session, clinic_id: uuid.UUID, slot_id: uuid.UUID, call_i
 
 def confirm_booking(
     session: Session, clinic_id: uuid.UUID, details: BookingCreate
-) -> tuple[Booking, Slot, bool]:
+) -> tuple[Booking, bool]:
     """Book a slot atomically. The flag is False when a retry found the original booking.
 
     A retry for a different patient is a conflict, so nobody is told a booking is theirs when it
@@ -181,17 +183,18 @@ def confirm_booking(
     )
     if slot is None:
         if details.hold_token is not None:
-            original = session.execute(
-                bookings_with_slots(clinic_id).where(
+            original = session.scalar(
+                select_bookings(clinic_id)
+                .join(Slot, and_(Slot.id == Booking.slot_id, Slot.clinic_id == Booking.clinic_id))
+                .where(
                     Slot.id == details.slot_id,
                     Slot.status == "booked",
                     Slot.hold_token == details.hold_token,
                     Booking.status == "confirmed",
                 )
-            ).one_or_none()
+            )
             if original is not None:
-                booking, slot = original
-                if (booking.patient_name, booking.patient_phone) != (
+                if (original.patient_name, original.patient_phone) != (
                     details.patient_name,
                     details.patient_phone,
                 ):
@@ -199,7 +202,7 @@ def confirm_booking(
                         "hold_token was already used for a booking with a different"
                         " patient_name or patient_phone"
                     )
-                return booking, slot, False
+                return original, False
         require_slot(session, clinic_id, details.slot_id)
         raise Conflict("slot is not available")
 
@@ -207,18 +210,18 @@ def confirm_booking(
         clinic_id=clinic_id,
         doctor_id=slot.doctor_id,
         slot_id=slot.id,
+        start_ts=slot.start_ts,
+        end_ts=slot.end_ts,
         patient_name=details.patient_name,
         patient_phone=details.patient_phone,
         language=details.language,
     )
     session.add(booking)
     session.flush()
-    return booking, slot, True
+    return booking, True
 
 
-def cancel_booking(
-    session: Session, clinic_id: uuid.UUID, booking_id: uuid.UUID
-) -> tuple[Booking, Slot]:
+def cancel_booking(session: Session, clinic_id: uuid.UUID, booking_id: uuid.UUID) -> Booking:
     """Cancel and reopen the slot, or block it if its day was blocked. Safe to repeat."""
     slot_id = session.scalar(
         update(Booking)
@@ -244,12 +247,10 @@ def cancel_booking(
             )
             .execution_options(synchronize_session=False)
         )
-    row = session.execute(
-        bookings_with_slots(clinic_id).where(Booking.booking_id == booking_id)
-    ).one_or_none()
-    if row is None:
+    booking = session.scalar(select_bookings(clinic_id).where(Booking.booking_id == booking_id))
+    if booking is None:
         raise NotFound("booking not found")
-    return row[0], row[1]
+    return booking
 
 
 @router.post("/slots/{slot_id}/hold")
@@ -273,20 +274,20 @@ def hold_slot_route(
 def confirm_booking_route(
     body: BookingCreate, clinic: AgentClinicDep, session: SessionDep, response: Response
 ) -> BookingOut:
-    booking, slot, created = confirm_booking(session, clinic.id, body)
+    booking, created = confirm_booking(session, clinic.id, body)
     session.commit()
     if not created:
         response.status_code = 200
-    return BookingOut.build(booking, slot, clinic)
+    return BookingOut.build(booking, clinic)
 
 
 @router.post("/bookings/{booking_id}/cancel")
 def cancel_booking_route(
     booking_id: uuid.UUID, clinic: AgentClinicDep, session: SessionDep
 ) -> BookingOut:
-    booking, slot = cancel_booking(session, clinic.id, booking_id)
+    booking = cancel_booking(session, clinic.id, booking_id)
     session.commit()
-    return BookingOut.build(booking, slot, clinic)
+    return BookingOut.build(booking, clinic)
 
 
 @router.get("/doctors/{doctor_id}/bookings")
@@ -298,5 +299,5 @@ def list_doctor_bookings_route(
     to_date: date | None = None,
     status: Literal["confirmed", "cancelled"] | None = None,
 ) -> list[BookingOut]:
-    rows = list_doctor_bookings(session, clinic, doctor_id, from_date, to_date, status)
-    return [BookingOut.build(booking, slot, clinic) for booking, slot in rows]
+    bookings = list_doctor_bookings(session, clinic, doctor_id, from_date, to_date, status)
+    return [BookingOut.build(booking, clinic) for booking in bookings]

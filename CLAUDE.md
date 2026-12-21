@@ -52,7 +52,10 @@ PyJWT, argon2-cffi, pytest.
   timezone (default `Asia/Kolkata`). Timestamps are stored as `timestamptz`; API input must carry an offset.
 
 ### Bookings
-- Store ONLY `booking_id, clinic_id, doctor_id, slot_id, patient_name, patient_phone, status, language, created_at`.
+- Store ONLY `booking_id, clinic_id, doctor_id, slot_id, start_ts, end_ts, patient_name, patient_phone, status, language, created_at`.
+- `start_ts` and `end_ts` are copied from the slot by the `UPDATE` that books it, and never change. Lists
+  and responses use them, not the slot's. `slot_id` is NULL only if the booking was cancelled and its slot
+  has since been removed.
 - **No health data**, anywhere: no reason for visit, notes or transcripts, including in `call_logs`.
 - `patient_phone` is E.164 (`+919876543210`), checked by the API and the database.
 

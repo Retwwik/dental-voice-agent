@@ -38,11 +38,12 @@ def full_tenants(db, tenant, other_tenant, make_slot):
         slot = make_slot(owner=owner)
         user_id, unique = uuid.uuid4(), str(uuid.uuid4())
         patient = {"patient_name": "A", "patient_phone": "+919876543210", "language": "en"}
+        times = {"start_ts": slot.start_ts, "end_ts": slot.end_ts}
         rule = {"weekday": 0, "start_time": "09:00", "end_time": "10:00", "slot_minutes": 30}
         user = {"id": user_id, "email": f"{unique}@example.com", "password_hash": "x"}
         token = {"user_id": user_id, "family_id": user_id, "token_hash": unique}
         for model, values in [
-            (Booking, ids | patient | {"slot_id": slot.id}),
+            (Booking, ids | patient | times | {"slot_id": slot.id}),
             (AvailabilityRule, ids | rule),
             (CallLog, clinic | {"call_id": "c"}),
             (User, clinic | user | {"role": "staff"}),

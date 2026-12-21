@@ -78,7 +78,7 @@ def test_edit_rejects_overlap_and_reversed_times(client, tenant, make_slot):
     assert client.patch(url, json={"end_ts": ist(1, 10, 45).isoformat()}).status_code == 422
 
 
-@pytest.mark.parametrize("fields", [held(), {"status": "booked"}])
+@pytest.mark.parametrize("fields", [held(expires_in=3600), {"status": "booked"}])
 def test_held_and_booked_slots_cannot_be_edited_or_deleted(client, tenant, make_slot, fields):
     url = f"{tenant.url}/slots/{make_slot(**fields).id}"
     assert client.patch(url, json={"status": "blocked"}).status_code == 409

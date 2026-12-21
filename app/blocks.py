@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.bookings import BookingOut, bookings_with_slots
+from app.bookings import BookingOut, select_bookings
 from app.db import SessionDep
 from app.errors import Invalid
 from app.models import Booking, Clinic, Slot
@@ -64,7 +64,7 @@ def _lock_day(
 
 def block_day(
     session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date
-) -> tuple[list[Slot], list[tuple[Booking, Slot]]]:
+) -> tuple[list[Slot], list[Booking]]:
     """Block everything on `day` except booked slots.
 
     Gaps are filled with blocked slots. The no-overlap constraint then stops rules or
@@ -103,10 +103,10 @@ def block_day(
     session.add_all(fillers)
     session.flush()
 
-    query = bookings_with_slots(clinic.id).where(
+    query = select_bookings(clinic.id).where(
         Booking.slot_id.in_(booked), Booking.status == "confirmed"
     )
-    return blocked + fillers, [(booking, slot) for booking, slot in session.execute(query)]
+    return blocked + fillers, list(session.scalars(query))
 
 
 def unblock_day(session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date) -> list[Slot]:
@@ -136,7 +136,7 @@ def block_day_route(
     session.commit()
     return BlockDayResult(
         blocked_slot_ids=[slot.id for slot in blocked],
-        existing_bookings=[BookingOut.build(booking, slot, clinic) for booking, slot in bookings],
+        existing_bookings=[BookingOut.build(booking, clinic) for booking in bookings],
     )
 
 

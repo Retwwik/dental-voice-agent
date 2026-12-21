@@ -104,6 +104,9 @@ Endpoints marked "agent" also accept an API key.
    `language` returns `201`. Retrying with the same token returns the original booking with `200`.
    If the retry has a different `patient_name` or `patient_phone`, it returns `409` instead.
 
+A booking keeps the times it was made for, even if its slot is later moved or removed. `slot_id` is
+`null` on a cancelled booking whose slot has been removed.
+
 An expired hold can still be confirmed if nobody else has taken the slot.
 
 ## Concurrency
@@ -148,8 +151,6 @@ run `python -m app.create_owner` once for each clinic.
 - **Slots are not generated automatically.** Call the generate endpoint. Changing a rule does not
   change slots that already exist.
 - **Days blocked before Phase 2a** cannot be undone with unblock-day. Reopen their slots one by one.
-- **Moving a slot also changes the time shown on its cancelled bookings**, because bookings store
-  only the slot ID.
 - **Phone checks cover the format only**, not whether the number exists.
 - **`call_logs` is only a table.** Nothing writes to it yet.
 - **The Compose file is for local development.** Its password is in the repository.

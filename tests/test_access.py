@@ -76,7 +76,8 @@ def populate(db, make_slot):
     def fill(owner):
         ids = {"clinic_id": owner.clinic_id, "doctor_id": owner.doctor_id}
         slot, booked = make_slot(owner=owner), make_slot(owner=owner, status="booked")
-        booking = Booking(**ids, **PATIENT, slot_id=booked.id, language="en")
+        times = {"start_ts": booked.start_ts, "end_ts": booked.end_ts}
+        booking = Booking(**ids, **PATIENT, **times, slot_id=booked.id, language="en")
         rule = AvailabilityRule(**ids, **RULE)
         staff = User(
             clinic_id=owner.clinic_id,

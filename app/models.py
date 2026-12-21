@@ -151,8 +151,18 @@ class Booking(Base):
             ["slots.clinic_id", "slots.doctor_id", "slots.id"],
             name="fk_bookings_slot",
         ),
+        # Still holds when slot_id is NULL, unlike the one above.
+        ForeignKeyConstraint(
+            ["clinic_id", "doctor_id"],
+            ["doctors.clinic_id", "doctors.id"],
+            name="fk_bookings_doctor",
+        ),
         UniqueConstraint("clinic_id", "booking_id", name="uq_bookings_clinic_booking"),
         CheckConstraint("status IN ('confirmed', 'cancelled')", name="ck_bookings_status"),
+        CheckConstraint("end_ts > start_ts", name="ck_bookings_times"),
+        CheckConstraint(
+            "status = 'cancelled' OR slot_id IS NOT NULL", name="ck_bookings_confirmed_slot"
+        ),
         CheckConstraint(f"patient_phone ~ '{E164_PATTERN}'", name="ck_bookings_phone_e164"),
         Index("ix_bookings_doctor", "clinic_id", "doctor_id"),
         Index("ix_bookings_slot", "slot_id"),
@@ -167,7 +177,11 @@ class Booking(Base):
     booking_id: Mapped[uuid.UUID] = uuid_pk()
     clinic_id: Mapped[uuid.UUID] = clinic_fk()
     doctor_id: Mapped[uuid.UUID]
-    slot_id: Mapped[uuid.UUID]
+    # NULL once a cancelled booking's slot has been removed.
+    slot_id: Mapped[uuid.UUID | None]
+    # Copied from the slot when it is booked, so later changes to the slot do not rewrite history.
+    start_ts: Mapped[datetime]
+    end_ts: Mapped[datetime]
     patient_name: Mapped[str]
     patient_phone: Mapped[str]
     status: Mapped[str] = mapped_column(server_default="confirmed")
