@@ -56,6 +56,7 @@ PROTECTED = {
     ("POST", f"{DOCTOR}/slots/generate"): (USERS, {"from_date": DAY, "to_date": DAY}),
     ("GET", f"{DOCTOR}/bookings"): (USERS, None),
     ("POST", f"{DOCTOR}/block-day"): (USERS, {"date": DAY}),
+    ("POST", f"{DOCTOR}/unblock-day"): (USERS, {"date": DAY}),
     ("GET", f"{DOCTOR}/rules"): (USERS, None),
     ("POST", f"{DOCTOR}/rules"): (USERS, RULE),
     ("PATCH", f"{DOCTOR}/rules/{{rule_id}}"): (USERS, {"slot_minutes": 20}),

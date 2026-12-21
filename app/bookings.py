@@ -237,6 +237,8 @@ def cancel_booking(
             .where(Slot.clinic_id == clinic_id, Slot.id == slot_id)
             .values(
                 status=case((Slot.block_on_cancel, "blocked"), else_="available"),
+                # Unblocking the day later then reopens this slot too.
+                day_block=case((Slot.block_on_cancel, "closed"), else_=None),
                 block_on_cancel=False,
                 **CLEARED_HOLD,
             )

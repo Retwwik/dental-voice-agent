@@ -29,14 +29,16 @@ class BlockDayResult(BaseModel):
     existing_bookings: list[BookingOut]
 
 
-def block_day(
-    session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date
-) -> tuple[list[Slot], list[tuple[Booking, Slot]]]:
-    """Block everything on `day` except booked slots.
+class UnblockDayResult(BaseModel):
+    """Bookings on the day are untouched."""
 
-    Gaps are filled with blocked slots. The no-overlap constraint then stops rules or
-    custom slots from opening time on that day later.
-    """
+    reopened_slot_ids: list[uuid.UUID]
+
+
+def _lock_day(
+    session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date
+) -> tuple[list[Slot], datetime, datetime]:
+    """Lock the doctor and every slot that touches the day. Also returns the day's bounds."""
     day_start = local_midnight(clinic, day)
     day_end = local_midnight(clinic, day_after(day))
     if day_end <= datetime.now(UTC):
@@ -57,7 +59,18 @@ def block_day(
         )
     )
     slots.sort(key=lambda slot: slot.start_ts)
+    return slots, day_start, day_end
 
+
+def block_day(
+    session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date
+) -> tuple[list[Slot], list[tuple[Booking, Slot]]]:
+    """Block everything on `day` except booked slots.
+
+    Gaps are filled with blocked slots. The no-overlap constraint then stops rules or
+    custom slots from opening time on that day later.
+    """
+    slots, day_start, day_end = _lock_day(session, clinic, doctor_id, day)
     blocked, booked, cursor = [], [], day_start
     gaps = []
     for slot in slots:
@@ -68,6 +81,8 @@ def block_day(
             slot.block_on_cancel = True
             booked.append(slot.id)
         else:
+            if slot.status != "blocked":
+                slot.day_block = "closed"
             slot.status = "blocked"
             for field, value in CLEARED_HOLD.items():
                 setattr(slot, field, value)
@@ -75,7 +90,14 @@ def block_day(
     if cursor < day_end:
         gaps.append((cursor, day_end))
     fillers = [
-        Slot(clinic_id=clinic.id, doctor_id=doctor_id, start_ts=start, end_ts=end, status="blocked")
+        Slot(
+            clinic_id=clinic.id,
+            doctor_id=doctor_id,
+            start_ts=start,
+            end_ts=end,
+            status="blocked",
+            day_block="filler",
+        )
         for start, end in gaps
     ]
     session.add_all(fillers)
@@ -85,6 +107,25 @@ def block_day(
         Booking.slot_id.in_(booked), Booking.status == "confirmed"
     )
     return blocked + fillers, [(booking, slot) for booking, slot in session.execute(query)]
+
+
+def unblock_day(session: Session, clinic: Clinic, doctor_id: uuid.UUID, day: date) -> list[Slot]:
+    """Undo block_day. Slots that were blocked one by one stay blocked.
+
+    Booked slots only lose their block_on_cancel flag, so cancelling reopens them again.
+    """
+    slots, _, _ = _lock_day(session, clinic, doctor_id, day)
+    reopened = []
+    for slot in slots:
+        if slot.status == "booked":
+            slot.block_on_cancel = False
+        elif slot.day_block == "filler":
+            session.delete(slot)  # never bookable, so it has no history
+        elif slot.day_block == "closed":
+            slot.status, slot.day_block = "available", None
+            reopened.append(slot)
+    session.flush()
+    return reopened
 
 
 @router.post("/block-day")
@@ -97,3 +138,12 @@ def block_day_route(
         blocked_slot_ids=[slot.id for slot in blocked],
         existing_bookings=[BookingOut.build(booking, slot, clinic) for booking, slot in bookings],
     )
+
+
+@router.post("/unblock-day")
+def unblock_day_route(
+    doctor_id: uuid.UUID, body: BlockDayRequest, clinic: ClinicDep, session: SessionDep
+) -> UnblockDayResult:
+    reopened = unblock_day(session, clinic, doctor_id, body.date)
+    session.commit()
+    return UnblockDayResult(reopened_slot_ids=[slot.id for slot in reopened])
