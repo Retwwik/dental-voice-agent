@@ -1,10 +1,10 @@
-# Dental clinic booking backend
+# Dental clinic booking
 
 Multi-tenant booking API for dental clinics. Phase 1 was the booking core, Phase 2a added
-authentication and the rest of the API for the doctor app. **No voice and no frontend yet.**
+authentication and the rest of the API, Phase 2b added the doctor app in `web/`. **No voice yet.**
 
 Stack: Python 3.12, FastAPI, PostgreSQL 16 (docker-compose), SQLAlchemy 2 (sync, psycopg 3), Alembic,
-PyJWT, argon2-cffi, pytest.
+PyJWT, argon2-cffi, pytest. App: React, TypeScript, Vite, TanStack Query, React Router, Tailwind, Radix.
 
 ## Decisions
 
@@ -101,6 +101,22 @@ PyJWT, argon2-cffi, pytest.
 - Deleting a doctor deletes their rules and slots, but is refused if they have any booking history.
 - `max_concurrent_calls` is only stored. The voice phase will enforce it.
 
+### Doctor app (`web/`)
+- The access token is only in memory (`src/auth/session.ts`). `localStorage` holds the time of last activity
+  and a pending logout, never a token or patient data.
+- One refresh at a time: a shared promise within a tab and a Web Lock between tabs, with `keepalive`. Logging
+  in and out takes the same lock. Only a 401 or 403 from `/auth/refresh` ends the session; a network error
+  or 5xx does not.
+- 30 minutes without activity logs out every tab (`src/config.ts`), including time while closed.
+- The app and API share an origin through a proxy for `/auth` and `/clinics`. No prefix: the cookie is only
+  sent to `/auth`. App routes must not start with either.
+- The service worker caches the app's own files only. Never add runtime caching of API responses.
+- No analytics, no `console`, and no patient data in URLs. Mutations are dropped from the cache at once.
+- `onUserChange` clears the query cache before the screen reacts to a login or logout, never after.
+- Hiding what a role cannot do is for convenience. The API decides, and a 403 must still be handled.
+- Dates are `YYYY-MM-DD` strings in the clinic's timezone (`src/lib/dates.ts`), never the device's.
+- Text goes in `src/locales/en.json`. `src/api/schema.d.ts` is generated: run `make web-types`.
+
 ### Configuration and logs
 - `APP_ENV` defaults to `production`, which ignores `.env` and refuses default secrets. Make sets
   `development`.
@@ -117,4 +133,5 @@ PyJWT, argon2-cffi, pytest.
 - Code that locks several slots locks them in `id` order, to avoid deadlocks.
 - Schema changes go through Alembic. Tests run the migrations on a real Postgres `*_test` database.
 - Concurrency tests must prove real overlap, with connection pool size >= parallelism.
-- Small commits. Run `make test` before each one.
+- Small commits. Run `make test` before each one, and `make web-check` if it touches `web/` or an endpoint.
+  Run `make e2e` before pushing.
