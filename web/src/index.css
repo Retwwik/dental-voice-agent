@@ -1,0 +1,29 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Segoe UI Variable Text', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --color-page: #f4f7f8;
+  --color-ink: #12303b;
+  --color-muted: #51676f; /* 5.9:1 on white */
+  --color-line: #d5dfe2;
+  --color-petrol: #0f3d4c;
+  --color-accent: #0a6b66;
+  --color-accent-soft: #dff1ee;
+  --color-hold: #7a4b00;
+  --color-hold-soft: #fdf0d5;
+  --color-danger: #a8262b;
+  --color-danger-soft: #fbe9e8;
+}
+
+@layer base {
+  html { color-scheme: light; }
+  body { @apply bg-page text-ink antialiased; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+  h1:focus { outline: none; }
+  /* Tailwind resets this; buttons should look pressable. */
+  button:not(:disabled), select, summary { cursor: pointer; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}
