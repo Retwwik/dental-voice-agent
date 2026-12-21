@@ -49,7 +49,9 @@ def test_bookings_hold_only_the_agreed_columns():
 
 def test_every_table_is_tenant_scoped():
     for table in Base.metadata.sorted_tables:
-        assert table.name == "clinics" or not table.c.clinic_id.nullable
+        # A failed login may not belong to any clinic.
+        if table.name not in ("clinics", "login_attempts"):
+            assert not table.c.clinic_id.nullable
 
 
 def test_overlapping_slots_are_rejected(db, tenant, make_slot):

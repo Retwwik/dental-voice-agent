@@ -9,19 +9,38 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.credentials import PrincipalDep
 from app.db import SessionDep
-from app.errors import NotFound
+from app.errors import Forbidden, NotFound
 from app.models import Clinic, Doctor
 
 
-def get_clinic(clinic_id: uuid.UUID, session: SessionDep) -> Clinic:
-    clinic = session.get(Clinic, clinic_id)
-    if clinic is None:
-        raise NotFound("clinic not found")
-    return clinic
+class ClinicAccess:
+    """Returns the clinic in the URL if the caller belongs to it and has one of the roles.
+
+    Everything under /clinics/{clinic_id} must depend on one of the three below.
+    """
+
+    def __init__(self, *roles: str) -> None:
+        self.roles = roles
+
+    def __call__(
+        self, clinic_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    ) -> Clinic:
+        clinic = None
+        if principal.clinic_id == clinic_id:
+            clinic = session.get(Clinic, clinic_id)
+        if clinic is None:
+            raise NotFound("clinic not found")
+        if principal.role not in self.roles:
+            raise Forbidden("not allowed for this role")
+        return clinic
 
 
-ClinicDep = Annotated[Clinic, Depends(get_clinic)]
+# The plain name shuts agents out, so letting them in is always a deliberate choice.
+ClinicDep = Annotated[Clinic, Depends(ClinicAccess("owner", "staff"))]
+AgentClinicDep = Annotated[Clinic, Depends(ClinicAccess("owner", "staff", "agent"))]
+OwnerClinicDep = Annotated[Clinic, Depends(ClinicAccess("owner"))]
 
 
 def get_doctor(session: Session, clinic_id: uuid.UUID, doctor_id: uuid.UUID) -> Doctor:

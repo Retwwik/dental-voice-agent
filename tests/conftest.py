@@ -1,10 +1,20 @@
 import os
 
+from dotenv import dotenv_values
+from sqlalchemy import create_engine, make_url, text
+
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://dental:dental@127.0.0.1:5432/dental_test"
 )
+# Roles are shared by the whole server, so keep the password the development database uses.
+DEV_URL = os.environ.get("DATABASE_URL") or dotenv_values(".env").get("DATABASE_URL")
+APP_PASSWORD = (DEV_URL and make_url(DEV_URL).password) or "dental_app"
+APP_URL = make_url(TEST_DATABASE_URL).set(username="dental_app", password=APP_PASSWORD)
 # Must be set before anything imports app.config.
-os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["APP_ENV"] = "development"
+os.environ["CORS_ORIGINS"] = "https://app.example.com"
+os.environ["DATABASE_URL"] = APP_URL.render_as_string(hide_password=False)
+os.environ["MIGRATION_DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["DB_POOL_SIZE"] = "60"
 
 from datetime import UTC, datetime, timedelta  # noqa: E402
@@ -14,11 +24,13 @@ import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, make_url, text  # noqa: E402
+from helpers import OWNER_TOKENS, owner_of  # noqa: E402
 
-from app.db import SessionLocal  # noqa: E402
+from app import provision  # noqa: E402
+from app.db import owner_session  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import Base, Clinic, Doctor, Slot  # noqa: E402
+from app.models import Base, Clinic, Doctor, Slot, User  # noqa: E402
+from app.tokens import issue_access_token  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -33,19 +45,36 @@ def database():
         )
         if not found:
             conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+        # Two test runs on one server would otherwise change the shared role at the same time.
+        conn.execute(text("SELECT pg_advisory_lock(20261221)"))
+        command.upgrade(Config("alembic.ini"), "head")
+        provision.main()
     admin.dispose()
-    command.upgrade(Config("alembic.ini"), "head")
+
+
+@pytest.fixture(scope="session")
+def anonymous(database):
+    """Sends only the credentials a test gives it."""
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+class OwnerClient(TestClient):
+    def request(self, method, url, **kwargs):
+        kwargs["headers"] = owner_of(url) | (kwargs.get("headers") or {})
+        return super().request(method, url, **kwargs)
 
 
 @pytest.fixture(scope="session")
 def client(database):
-    with TestClient(app) as test_client:
+    """Acts as the owner of whichever clinic is in the URL."""
+    with OwnerClient(app) as test_client:
         yield test_client
 
 
 @pytest.fixture(autouse=True)
 def clean_tables(database):
-    with SessionLocal() as session:
+    with owner_session() as session:
         tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
         session.execute(text(f"TRUNCATE {tables}"))
         session.commit()
@@ -53,7 +82,8 @@ def clean_tables(database):
 
 @pytest.fixture
 def db():
-    with SessionLocal() as session:
+    """Connects as the tables' owner, so it sees every clinic."""
+    with owner_session() as session:
         yield session
 
 
@@ -62,11 +92,18 @@ def make_tenant(db, name, timezone="Asia/Kolkata"):
     db.add(clinic)
     db.flush()
     doctor = Doctor(clinic_id=clinic.id, name=f"Dr. {name}")
-    db.add(doctor)
+    owner = User(
+        clinic_id=clinic.id, email=f"owner@{clinic.id}.example", password_hash="x", role="owner"
+    )
+    db.add_all([doctor, owner])
     db.commit()
+    token = issue_access_token(owner, datetime.now(UTC))
+    OWNER_TOKENS[str(clinic.id)] = token
     return SimpleNamespace(
         clinic_id=clinic.id,
         doctor_id=doctor.id,
+        owner_id=owner.id,
+        token=token,
         url=f"/clinics/{clinic.id}",
         doctor_url=f"/clinics/{clinic.id}/doctors/{doctor.id}",
     )

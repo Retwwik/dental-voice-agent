@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 from app.db import SessionDep
 from app.errors import Conflict, Invalid, NotFound, overlap_as_conflict
 from app.models import Booking, Clinic, Slot
-from app.tenancy import ClinicDep, day_after, get_doctor, local_midnight, lock_doctor
+from app.tenancy import (
+    AgentClinicDep,
+    ClinicDep,
+    day_after,
+    get_doctor,
+    local_midnight,
+    lock_doctor,
+)
 
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["slots"])
 
@@ -109,6 +116,8 @@ def update_slot(
     session: Session, clinic_id: uuid.UUID, slot_id: uuid.UUID, changes: SlotUpdate
 ) -> Slot:
     slot = _lock_editable_slot(session, clinic_id, slot_id)
+    if changes.model_dump(exclude_none=True):
+        slot.day_block = None  # someone has decided about this slot, so unblock_day leaves it
     start = changes.start_ts or slot.start_ts
     end = changes.end_ts or slot.end_ts
     if end <= start:
@@ -160,7 +169,7 @@ def _require_future(start: datetime) -> None:
 
 @router.get("/slots")
 def list_available_slots_route(
-    clinic: ClinicDep,
+    clinic: AgentClinicDep,
     session: SessionDep,
     doctor_id: uuid.UUID | None = None,
     from_date: date | None = None,

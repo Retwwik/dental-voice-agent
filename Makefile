@@ -7,7 +7,10 @@ else
   PY := ".venv/bin/python"
 endif
 
-.PHONY: install db up migrate seed run test lint down
+# The app assumes production unless told otherwise.
+export APP_ENV ?= development
+
+.PHONY: install db up migrate seed create-owner run test lint down
 
 install: .venv/pyvenv.cfg
 
@@ -24,9 +27,14 @@ up: install db migrate
 
 migrate: install
 	$(PY) -m alembic upgrade head
+	$(PY) -m app.provision
 
 seed: install
 	$(PY) -m app.seed
+
+# Asks for the details, or reads CLINIC_NAME, OWNER_EMAIL and OWNER_PASSWORD.
+create-owner: install
+	$(PY) -m app.create_owner
 
 run: install
 	$(PY) -m uvicorn app.main:app --reload

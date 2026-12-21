@@ -14,19 +14,25 @@ import httpx
 import psycopg
 import pytest
 import uvicorn
-from helpers import held
+from helpers import held, owner_of
 from sqlalchemy import func, select, text
 
 from app.config import settings
-from app.db import engine
+from app.db import owner_engine
 from app.main import app
-from app.models import Booking, Slot
+from app.models import Booking, LoginAttempt, RefreshToken, Slot, User
+from app.security import hash_password
 
 PARALLEL = 50
+# Shared by the client threads: setting up TLS 50 times is slow. Each request still gets its own
+# connection, and race() proves the overlap.
+HTTP = httpx.Client(timeout=60, trust_env=False, limits=httpx.Limits(max_connections=None))
 WAITING = text(
     "SELECT count(*) FROM pg_stat_activity"
     " WHERE datname = current_database() AND wait_event_type = 'Lock'"
 )
+
+EVERY_SLOT = select(Slot.id).order_by(Slot.id).with_for_update()
 
 
 @pytest.fixture(scope="module")
@@ -45,12 +51,12 @@ def live_url(database):
     thread.join(timeout=10)
 
 
-def race(action, count=PARALLEL):
+def race(action, count=PARALLEL, lock=EVERY_SLOT):
     """Run action(0..count-1) in threads, released only once all are blocked in Postgres."""
     with ThreadPoolExecutor(count) as pool:
-        with engine.connect() as gate, engine.connect() as monitor:
+        with owner_engine().connect() as gate, owner_engine().connect() as monitor:
             monitor = monitor.execution_options(isolation_level="AUTOCOMMIT")
-            gate.execute(select(Slot.id).order_by(Slot.id).with_for_update())
+            gate.execute(lock)
             futures = [pool.submit(action, n) for n in range(count)]
             deadline = time.monotonic() + 30
             while (waiting := monitor.scalar(WAITING)) < count:
@@ -63,7 +69,7 @@ def race(action, count=PARALLEL):
 
 
 def post(url, body):
-    return httpx.post(url, json=body, timeout=60, trust_env=False)
+    return HTTP.post(url, json=body, headers=owner_of(url))
 
 
 def booking_body(slot, n, **fields):
@@ -133,7 +139,7 @@ def test_calls_swapping_slots_do_not_deadlock(live_url, db, tenant, make_slot):
 def test_sql_level_race_has_one_winner(db, make_slot):
     """The bare UPDATE, without the API, on 50 separate connections."""
     slot = make_slot()
-    dsn = engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    dsn = owner_engine().url.set(drivername="postgresql").render_as_string(hide_password=False)
 
     def book(_):
         with psycopg.connect(dsn) as connection:
@@ -145,3 +151,39 @@ def test_sql_level_race_has_one_winner(db, make_slot):
     assert Counter(race(book)) == {1: 1, 0: PARALLEL - 1}
     db.refresh(slot)
     assert slot.status == "booked"
+
+
+@pytest.fixture
+def user(db, tenant):
+    row = User(
+        clinic_id=tenant.clinic_id,
+        email="asha@alpha.example",
+        password_hash=hash_password("correct horse battery"),
+        role="staff",
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+def test_50_parallel_refreshes_of_one_token_have_one_winner(live_url, db, user):
+    login = {"email": user.email, "password": "correct horse battery"}
+    token = post(f"{live_url}/auth/login", login).json()["refresh_token"]
+    body = {"refresh_token": token}
+    responses = race(
+        lambda n: post(f"{live_url}/auth/refresh", body), lock=select(User.id).with_for_update()
+    )
+    assert Counter(r.status_code for r in responses) == {200: 1, 401: PARALLEL - 1}
+    # The losers look like token theft, so even the winner's new token is revoked.
+    revoked = db.scalars(select(RefreshToken.revoked_at)).all()
+    assert len(revoked) == 2 and None not in revoked
+
+
+def test_50_parallel_guesses_cannot_pass_the_login_limit(live_url, db, user):
+    body = {"email": user.email, "password": "guess"}
+    responses = race(
+        lambda n: post(f"{live_url}/auth/login", body),
+        lock=text("LOCK TABLE login_attempts IN ACCESS EXCLUSIVE MODE"),
+    )
+    assert Counter(r.status_code for r in responses) == {401: 5, 429: PARALLEL - 5}
+    assert db.scalar(select(func.count()).select_from(LoginAttempt)) == 5

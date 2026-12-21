@@ -1,21 +1,52 @@
 # Dental clinic booking backend
 
-Multi-tenant booking API for dental clinics. Phase 1 is the booking core only:
-**no auth, no voice, no frontend yet.**
+Multi-tenant booking API for dental clinics. Phase 1 was the booking core, Phase 2a added
+authentication and the rest of the API for the doctor app. **No voice and no frontend yet.**
 
-Stack: Python 3.12, FastAPI, PostgreSQL 16 (docker-compose), SQLAlchemy 2 (sync, psycopg 3), Alembic, pytest.
+Stack: Python 3.12, FastAPI, PostgreSQL 16 (docker-compose), SQLAlchemy 2 (sync, psycopg 3), Alembic,
+PyJWT, argon2-cffi, pytest.
 
 ## Decisions
 
 ### Tenancy
-- Every table has `clinic_id` (`clinics` is the tenant itself, keyed by `id`).
+- Every table has `clinic_id` (`clinics` is the tenant itself, keyed by `id`). The one exception is
+  `login_attempts`, because a failed login may not belong to any clinic.
 - Every query filters by `clinic_id`. Composite foreign keys stop a row referencing another clinic's data.
-- Another clinic's row is reported as 404, never 403. Postgres RLS comes later.
+- The clinic comes from the credential. If the URL names another clinic, the answer is 404, never 403,
+  and is the same as for a clinic that does not exist.
+- Row-level security is the second layer. The API connects as `dental_app`, which is not a superuser and
+  does not own the tables; it refuses to start otherwise. `use_clinic` sets `app.clinic_id` with a
+  transaction-scoped `set_config` at the start of every transaction. If it is unset, no rows are visible.
+- Login, refresh and API keys must look something up before the clinic is known. They use three
+  `SECURITY DEFINER` functions (`auth_find_*`) with `search_path = pg_catalog, public`, qualified table
+  names, and `EXECUTE` for `dental_app` only. Do not add more without a strong reason.
+- A new tenant table needs a grant and a `one_clinic` policy in its migration. The tests check this.
+
+### Credentials and roles
+- Order of checks: 401 missing or invalid credential, 404 wrong clinic, 403 role not allowed.
+- `ClinicDep` allows owner and staff. `AgentClinicDep` also allows API keys. `OwnerClinicDep` is owner only.
+  Every route under `/clinics/{clinic_id}` uses one of them.
+- Agent keys may only list open slots, hold, confirm, cancel, and read the clinic (which includes doctors'
+  ids and names). Staff may do everything except manage users and API keys.
+- Every endpoint is listed with its roles in `tests/test_access.py`. A new one fails the tests until it is.
+- Access tokens: HS256 JWT, 15 minutes, claims `sub, clinic_id, role`. `read_access_token` is the only code
+  that knows the format, so that Cognito can replace it. Each request also loads the user, who must exist
+  and be active, and whose `tokens_revoked_at` must be earlier than the token. The role comes from the
+  user row, not the claim.
+- Refresh tokens: 7 days, renewed on each rotation, single use, stored as SHA-256. Reusing one revokes its
+  whole family. This is deliberately strict: the client sends one refresh at a time.
+- Browsers get the refresh token only as an `HttpOnly; Secure; SameSite=Strict` cookie for `/auth`. Any
+  request that sets or uses the cookie must have an `Origin` from `CORS_ORIGINS`. Others use the JSON body.
+- Failed logins per 15 minutes: 5 per (email, IP), 30 per email, 30 per IP. Attempts are counted before the
+  password is checked and forgiven on success. An IPv6 address counts as its /64.
+- API keys: stored as SHA-256 and shown once. `last_used_at` is updated at most once a minute, outside the
+  booking transaction and without waiting, so that one clinic's calls never queue on it.
+- One email belongs to one clinic. Owners come from `make create-owner`; the API only creates staff.
 
 ### Slots
 - Columns: `id, clinic_id, doctor_id, start_ts, end_ts, status, hold_expires_at`, where status is
   `available | held | booked | blocked`.
-- Supporting columns: `hold_token`, `held_by_call_id`, `block_on_cancel`.
+- Supporting columns: `hold_token`, `held_by_call_id`, `block_on_cancel`, `day_block`.
 - A doctor's slots can never overlap (Postgres exclusion constraint).
 - `get_available_slots` returns only future slots. Dates are read, and times shown, in the clinic's
   timezone (default `Asia/Kolkata`). Timestamps are stored as `timestamptz`; API input must carry an offset.
@@ -42,11 +73,27 @@ Stack: Python 3.12, FastAPI, PostgreSQL 16 (docker-compose), SQLAlchemy 2 (sync,
 ### Blocking and cancelling
 - Blocking a day keeps existing bookings and returns them. It sets `block_on_cancel` on their slots,
   so cancelling one later does not reopen the day.
+- `day_block` records what blocking a day did: `filler` slots fill gaps, `closed` slots were open.
+  Unblocking deletes fillers and reopens closed slots. Slots blocked or edited by hand are left alone.
+  Booked slots only lose `block_on_cancel`.
 - Otherwise, cancelling reopens the slot. The booking row is kept as `cancelled`.
+
+### Clinics and doctors
+- The timezone cannot change while the clinic has current or future slots.
+- Deleting a doctor deletes their rules and slots, but is refused if they have any booking history.
+- `max_concurrent_calls` is only stored. The voice phase will enforce it.
+
+### Configuration and logs
+- `APP_ENV` defaults to `production`, which ignores `.env` and refuses default secrets. Make sets
+  `development`.
+- `DATABASE_URL` is the restricted role. `MIGRATION_DATABASE_URL` is the owner of the tables, used by
+  migrations, `make seed` and `make create-owner`, and by `owner_session` in tests. Never use it in a request.
+- Logs are JSON with a request ID. Never log bodies, query strings, raw paths, tokens, names or phone
+  numbers. Exceptions are logged without their message, which can contain a whole row.
 
 ## Conventions
 - One module per feature in `app/` (schemas, logic, router). Logic functions take a `Session` and
-  `clinic_id`, so the voice agent can call them later.
+  `clinic_id`, so the voice agent can call them later. The session needs `use_clinic` first.
 - Code that changes a doctor's schedule locks the doctor row first (`lock_doctor`).
 - Code that locks several slots locks them in `id` order, to avoid deadlocks.
 - Schema changes go through Alembic. Tests run the migrations on a real Postgres `*_test` database.

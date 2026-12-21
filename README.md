@@ -2,10 +2,9 @@
 
 [![CI](https://github.com/Retwwik/dental-voice-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Retwwik/dental-voice-agent/actions/workflows/ci.yml)
 
-Multi-tenant booking API for dental clinics: slots, weekly availability, holds and bookings.
-Phase 1 has no auth, voice or frontend. Design decisions are in [CLAUDE.md](CLAUDE.md).
-
-> **Do not deploy this publicly.** There is no authentication yet. See [Known limitations](#known-limitations).
+Multi-tenant booking API for dental clinics: slots, weekly availability, holds and bookings, with
+logins for clinic staff and API keys for voice agents. There is no voice agent or frontend yet.
+Design decisions are in [CLAUDE.md](CLAUDE.md).
 
 ## Quick start
 
@@ -14,32 +13,75 @@ You need Python 3.12, Docker and GNU Make. On Windows, install Make with
 
 ```sh
 make up     # create .venv, start Postgres, apply migrations
-make seed   # create a demo clinic with two doctors and print their IDs
+make seed   # create a demo clinic with two doctors, and print its login and IDs
 make run    # serve http://127.0.0.1:8000 (interactive docs at /docs)
 make test   # run all tests on a separate dental_test database
 ```
 
 `make lint` runs Ruff. `make down` stops Postgres and keeps its data.
-To change the defaults, copy `.env.example` to `.env`.
+`make create-owner` creates a clinic and its owner. To change the defaults, copy `.env.example` to
+`.env`.
+
+If you have a `.env` from Phase 1, copy the two database URLs from `.env.example`: the API now uses
+its own restricted database role. A demo clinic from Phase 1 has no login, so run `make seed` again.
+
+## Logging in
+
+| Method and path | Purpose |
+|---|---|
+| `POST /auth/login` | Exchange an email and password for an access token and a refresh token |
+| `POST /auth/refresh` | Exchange a refresh token for new tokens |
+| `POST /auth/logout` | End this login |
+| `POST /auth/logout-all` | End all of the user's logins at once, including access tokens |
+
+Send the access token as `Authorization: Bearer <token>`. It lasts 15 minutes. The refresh token lasts
+7 days and works once: each refresh returns a new one. **Send one refresh at a time.** Reusing an old
+token looks like theft and ends that login.
+
+- **Browser apps** log in with `"refresh_token_in": "cookie"`. The refresh token is then only in a
+  cookie that scripts cannot read, and `/auth/refresh` and `/auth/logout` need no body. Send these
+  requests with credentials included, from an origin listed in `CORS_ORIGINS`. The app and the API must
+  share a site, such as `app.example.com` and `api.example.com`.
+- **Other clients** get the refresh token in the response and send it as `{"refresh_token": "..."}`.
+
+`/auth/logout` stops further refreshes, but that login's access token works until it expires. Use
+`/auth/logout-all` to end access at once.
+
+After 5 failed logins in 15 minutes for one email from one address, or 30 for an email or an address in
+total, the API returns `429` with `Retry-After`.
+
+Voice agents send an API key as `X-API-Key: <key>` instead.
 
 ## API
 
 Every path starts with `/clinics/{clinic_id}`.
 
-| Method and path | Purpose |
-|---|---|
-| `GET /slots?doctor_id=&from_date=&to_date=` | List available future slots |
-| `POST /doctors/{doctor_id}/slots` | Create a slot at any time, such as 12:20 |
-| `PATCH /slots/{slot_id}` | Move, resize, block or reopen a slot |
-| `DELETE /slots/{slot_id}` | Delete a slot that has no booking history |
-| `GET, POST /doctors/{doctor_id}/rules` | List or add weekly availability rules |
-| `PATCH, DELETE /doctors/{doctor_id}/rules/{rule_id}` | Change or remove a rule |
-| `POST /doctors/{doctor_id}/slots/generate` | Create slots from the rules, up to 92 days at a time |
-| `POST /doctors/{doctor_id}/block-day` | Block a day and return its existing bookings |
-| `POST /slots/{slot_id}/hold` | Hold a slot for a call for 2 minutes |
-| `POST /bookings` | Confirm a booking, with or without a hold |
-| `POST /bookings/{booking_id}/cancel` | Cancel a booking |
-| `GET /doctors/{doctor_id}/bookings?from_date=&to_date=&status=` | List a doctor's bookings |
+Staff can use everything except users and API keys, which are for the owner.
+Endpoints marked "agent" also accept an API key.
+
+| Method and path | Purpose | Agent |
+|---|---|---|
+| `GET /` (the clinic path itself) | Clinic settings, and the doctors' names | agent |
+| `PATCH /` (the clinic path itself) | Change name, agent name, languages, timezone or `max_concurrent_calls` | |
+| `GET, POST /doctors` | List or add doctors | |
+| `GET, PATCH, DELETE /doctors/{doctor_id}` | Read, rename or delete a doctor | |
+| `GET /slots?doctor_id=&from_date=&to_date=` | List available future slots | agent |
+| `POST /doctors/{doctor_id}/slots` | Create a slot at any time, such as 12:20 | |
+| `PATCH /slots/{slot_id}` | Move, resize, block or reopen a slot | |
+| `DELETE /slots/{slot_id}` | Delete a slot that has no booking history | |
+| `GET, POST /doctors/{doctor_id}/rules` | List or add weekly availability rules | |
+| `PATCH, DELETE /doctors/{doctor_id}/rules/{rule_id}` | Change or remove a rule | |
+| `POST /doctors/{doctor_id}/slots/generate` | Create slots from the rules, up to 92 days at a time | |
+| `POST /doctors/{doctor_id}/block-day` | Block a day and return its existing bookings | |
+| `POST /doctors/{doctor_id}/unblock-day` | Undo that. Slots blocked one by one stay blocked | |
+| `POST /slots/{slot_id}/hold` | Hold a slot for a call for 2 minutes | agent |
+| `POST /bookings` | Confirm a booking, with or without a hold | agent |
+| `POST /bookings/{booking_id}/cancel` | Cancel a booking | agent |
+| `GET /doctors/{doctor_id}/bookings?from_date=&to_date=&status=` | List a doctor's bookings | |
+| `GET, POST /users` | Owner: list users or add a staff login | |
+| `PATCH, DELETE /users/{user_id}` | Owner: deactivate, reactivate or delete a staff login | |
+| `GET, POST /api-keys` | Owner: list keys or create one. The key is shown only once | |
+| `POST /api-keys/{key_id}/revoke` | Owner: revoke a key | |
 
 `GET /health` checks the API and the database.
 
@@ -49,7 +91,9 @@ Every path starts with `/clinics/{clinic_id}`.
   clinic's timezone. Dates and rule times are clinic-local.
 - Weekdays run from 0 (Monday) to 6 (Sunday).
 - Phone numbers are E.164, such as `+919876543210`.
-- Errors: `404` not found in this clinic, `409` conflict, `422` invalid input.
+- Errors: `401` missing or invalid credentials, `403` not allowed for this role, `404` not found in
+  this clinic (or not your clinic), `409` conflict, `422` invalid input, `429` too many failed logins.
+- Every response has an `X-Request-ID`, which is also in the logs.
 
 ### Booking during a call
 
@@ -71,18 +115,39 @@ The concurrency tests send 50 simultaneous HTTP requests to a live server, each 
 thread and database connection. They wait until Postgres reports all 50 blocked at once before
 releasing them. One test races the bare SQL `UPDATE` in the same way.
 
+## Deploying
+
+Serve the API over HTTPS only. Settings come from environment variables; `.env` files are ignored in
+production, and the API refuses to start with missing or default secrets.
+
+| Variable | Used by | Value |
+|---|---|---|
+| `APP_ENV` | both | `production`, which is the default |
+| `DATABASE_URL` | both | Must use the role `dental_app`, with a password you choose |
+| `JWT_SECRET` | API | At least 32 random characters, such as from `openssl rand -hex 32` |
+| `CORS_ORIGINS` | API | Origins of the browser apps, comma-separated, `https` only |
+| `DB_POOL_SIZE` | API | Database connections and worker threads per process, 20 by default |
+| `FORWARDED_ALLOW_IPS` | API | Address of your proxy. Without it, every login seems to come from the proxy and shares its limit |
+| `MIGRATION_DATABASE_URL` | commands | The owner of the tables. Do not give it to the API |
+
+For each release, run `python -m alembic upgrade head`. The first time, and whenever the password in
+`DATABASE_URL` changes, also run `python -m app.provision`, which sets that password on the role. Then
+run `python -m app.create_owner` once for each clinic.
+
 ## Known limitations
 
-- **No auth yet: do not deploy publicly.** Anyone who can reach the API can read patient names and
-  phone numbers, and change any clinic's data, if they know its ID.
-- **Tenant isolation relies on the application.** Queries filter by clinic and foreign keys prevent
-  cross-clinic references, but Postgres row-level security is not enabled yet.
-- **No rate limiting.** A caller using many call IDs could hold many slots.
-- **No endpoints for clinics or doctors.** Use `make seed` or SQL.
+- **No password reset or change**, email verification or two-factor login. If a staff member forgets
+  their password, the owner deletes the login and creates it again. An owner needs database access.
+- **An email can be locked out on purpose** for 15 minutes, by 30 failed logins from several addresses.
+- **One email works for one clinic only.** Adding a user reveals whether the email is already in use.
+- **Only logins are rate-limited.** An agent key using many call IDs could hold many slots.
+- **An agent key can cancel any booking in its clinic** if it has the booking ID. It cannot look up
+  bookings.
+- **`max_concurrent_calls` is stored but not enforced** until there is a voice agent.
+- **A doctor with booking history cannot be deleted** or hidden. Remove their rules and block their slots.
 - **Slots are not generated automatically.** Call the generate endpoint. Changing a rule does not
   change slots that already exist.
-- **No single step to unblock a day.** Delete or reopen its blocked slots one by one, then generate
-  again. The block-day response lists their IDs.
+- **Days blocked before Phase 2a** cannot be undone with unblock-day. Reopen their slots one by one.
 - **Moving a slot also changes the time shown on its cancelled bookings**, because bookings store
   only the slot ID.
 - **Phone checks cover the format only**, not whether the number exists.

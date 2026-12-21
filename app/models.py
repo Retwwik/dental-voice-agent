@@ -13,7 +13,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ExcludeConstraint
+from sqlalchemy.dialects.postgresql import ARRAY, ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 E164_PATTERN = r"^\+[1-9][0-9]{6,14}$"
@@ -33,10 +33,19 @@ def clinic_fk() -> Mapped[uuid.UUID]:
 
 class Clinic(Base):
     __tablename__ = "clinics"
+    __table_args__ = (
+        CheckConstraint("cardinality(languages) > 0", name="ck_clinics_languages"),
+        CheckConstraint("max_concurrent_calls BETWEEN 1 AND 100", name="ck_clinics_max_calls"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     name: Mapped[str]
     timezone: Mapped[str] = mapped_column(server_default="Asia/Kolkata")
+    # What the voice agent calls itself, and the languages it offers.
+    agent_name: Mapped[str] = mapped_column(server_default="Assistant")
+    languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{en}")
+    # Stored for the voice phase; nothing enforces it yet.
+    max_concurrent_calls: Mapped[int] = mapped_column(server_default="1")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -95,6 +104,10 @@ class Slot(Base):
             " AND held_by_call_id IS NOT NULL)",
             name="ck_slots_held_fields",
         ),
+        CheckConstraint(
+            "day_block IS NULL OR (status = 'blocked' AND day_block IN ('filler', 'closed'))",
+            name="ck_slots_day_block",
+        ),
         ExcludeConstraint(
             ("doctor_id", "="),
             (text("tstzrange(start_ts, end_ts)"), "&&"),
@@ -123,6 +136,9 @@ class Slot(Base):
     held_by_call_id: Mapped[str | None]
     # Set when the day is blocked around an existing booking.
     block_on_cancel: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Why a day block left this slot blocked: "filler" was created to fill a gap, "closed" was open.
+    # NULL means the slot was not blocked by a day block, so unblocking the day leaves it alone.
+    day_block: Mapped[str | None]
 
 
 class Booking(Base):
@@ -180,3 +196,94 @@ class CallLog(Base):
     outcome: Mapped[str | None]
     started_at: Mapped[datetime] = mapped_column(server_default=func.now())
     ended_at: Mapped[datetime | None]
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["clinic_id", "doctor_id"],
+            ["doctors.clinic_id", "doctors.id"],
+            name="fk_users_doctor",
+        ),
+        # Unique across all clinics: login finds the clinic from the email.
+        UniqueConstraint("email", name="uq_users_email"),
+        UniqueConstraint("clinic_id", "id", name="uq_users_clinic_id_id"),
+        CheckConstraint("role IN ('owner', 'staff')", name="ck_users_role"),
+        CheckConstraint("email = lower(email)", name="ck_users_email_lowercase"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    clinic_id: Mapped[uuid.UUID] = clinic_fk()
+    email: Mapped[str]
+    password_hash: Mapped[str]
+    role: Mapped[str]
+    doctor_id: Mapped[uuid.UUID | None]
+    is_active: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Access tokens issued up to this moment are refused.
+    tokens_revoked_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class RefreshToken(Base):
+    """One row per token. Rotating a token adds a row to the same family, which is one login."""
+
+    __tablename__ = "refresh_tokens"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["clinic_id", "user_id"],
+            ["users.clinic_id", "users.id"],
+            name="fk_refresh_tokens_user",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("token_hash", name="uq_refresh_tokens_hash"),
+        Index("ix_refresh_tokens_user", "clinic_id", "user_id"),
+        Index("ix_refresh_tokens_family", "family_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    clinic_id: Mapped[uuid.UUID] = clinic_fk()
+    user_id: Mapped[uuid.UUID]
+    family_id: Mapped[uuid.UUID]
+    token_hash: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+    revoked_at: Mapped[datetime | None]
+
+
+class ApiKey(Base):
+    """A voice agent's key. Only its hash is kept."""
+
+    __tablename__ = "api_keys"
+    __table_args__ = (
+        UniqueConstraint("key_hash", name="uq_api_keys_hash"),
+        Index("ix_api_keys_clinic", "clinic_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    clinic_id: Mapped[uuid.UUID] = clinic_fk()
+    key_hash: Mapped[str]
+    name: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    last_used_at: Mapped[datetime | None]
+    revoked_at: Mapped[datetime | None]
+
+
+class LoginAttempt(Base):
+    """Recent failed logins, for rate limiting.
+
+    The one table without clinic_id: a failed login may not belong to any clinic.
+    """
+
+    __tablename__ = "login_attempts"
+    __table_args__ = (
+        Index("ix_login_attempts_email", "email_hash", "created_at"),
+        Index("ix_login_attempts_ip", "ip", "created_at"),
+        Index("ix_login_attempts_created", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    email_hash: Mapped[str]
+    ip: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

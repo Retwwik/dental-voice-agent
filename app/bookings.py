@@ -10,21 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionDep
 from app.errors import Conflict, NotFound
+from app.fields import LanguageCode, ShortText
 from app.models import E164_PATTERN, Booking, Clinic, Slot
 from app.slots import CLEARED_HOLD, SlotOut, is_open, require_slot
-from app.tenancy import ClinicDep, day_after, get_doctor, local_midnight
+from app.tenancy import AgentClinicDep, ClinicDep, day_after, get_doctor, local_midnight
 
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["bookings"])
 
 HOLD_DURATION = timedelta(minutes=2)
-
-# Control characters are refused; Postgres text cannot store NUL.
-ShortText = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]+$"
-    ),
-]
 
 
 class HoldRequest(BaseModel):
@@ -47,7 +40,7 @@ class BookingCreate(BaseModel):
         str,
         StringConstraints(pattern=E164_PATTERN),
     ]
-    language: Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}(-[A-Z]{2})?$")] = "en"
+    language: LanguageCode = "en"
 
 
 class BookingOut(BaseModel):
@@ -244,6 +237,8 @@ def cancel_booking(
             .where(Slot.clinic_id == clinic_id, Slot.id == slot_id)
             .values(
                 status=case((Slot.block_on_cancel, "blocked"), else_="available"),
+                # Unblocking the day later then reopens this slot too.
+                day_block=case((Slot.block_on_cancel, "closed"), else_=None),
                 block_on_cancel=False,
                 **CLEARED_HOLD,
             )
@@ -259,7 +254,7 @@ def cancel_booking(
 
 @router.post("/slots/{slot_id}/hold")
 def hold_slot_route(
-    slot_id: uuid.UUID, body: HoldRequest, clinic: ClinicDep, session: SessionDep
+    slot_id: uuid.UUID, body: HoldRequest, clinic: AgentClinicDep, session: SessionDep
 ) -> HoldOut:
     slot = hold_slot(session, clinic.id, slot_id, body.call_id)
     session.commit()
@@ -276,7 +271,7 @@ def hold_slot_route(
     responses={200: {"model": BookingOut, "description": "Already confirmed with this token"}},
 )
 def confirm_booking_route(
-    body: BookingCreate, clinic: ClinicDep, session: SessionDep, response: Response
+    body: BookingCreate, clinic: AgentClinicDep, session: SessionDep, response: Response
 ) -> BookingOut:
     booking, slot, created = confirm_booking(session, clinic.id, body)
     session.commit()
@@ -287,7 +282,7 @@ def confirm_booking_route(
 
 @router.post("/bookings/{booking_id}/cancel")
 def cancel_booking_route(
-    booking_id: uuid.UUID, clinic: ClinicDep, session: SessionDep
+    booking_id: uuid.UUID, clinic: AgentClinicDep, session: SessionDep
 ) -> BookingOut:
     booking, slot = cancel_booking(session, clinic.id, booking_id)
     session.commit()
